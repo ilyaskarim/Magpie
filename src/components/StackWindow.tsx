@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { onSettingsChanged, openAccessibilitySettings } from "../api";
+import { useLifecycle } from "../hooks/useLifecycle";
 import { commandKey } from "../platform";
 import {
   closeStack,
@@ -55,6 +56,8 @@ export function StackWindow() {
     const listening = [onStackChanged(load), onSettingsChanged(load)];
     return () => listening.forEach((l) => void l.then((off) => off()).catch(() => {}));
   }, []);
+
+  useLifecycle(stack !== null);
 
   // Keeps the next entry in view.
   useEffect(() => {

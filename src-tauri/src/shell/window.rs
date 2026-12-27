@@ -1,6 +1,5 @@
-//! The list and the panel are created once at startup and then only shown and
-//! hidden, never destroyed, so they appear instantly. Only one is visible at
-//! a time.
+//! Showing and hiding the list and the panel. Only one is visible at a time.
+//! [`super::lifecycle`] decides when they exist.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -10,8 +9,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, Window, WindowEvent};
 
 use super::error::AppResult;
 use super::state::{AppState, Blur};
-use super::{EVENT_WINDOW_SHOWN, hotkey, placement, screens, stack};
-use crate::adapters::{IS_MACOS, SystemFrontmost, round_corners};
+use super::{EVENT_WINDOW_SHOWN, hotkey, lifecycle, placement, screens, stack};
+use crate::adapters::{IS_MACOS, SystemFrontmost};
 use crate::domain::TargetApp;
 use crate::ports::Frontmost;
 use crate::services::capture::lock;
@@ -36,17 +35,12 @@ pub enum View {
     Settings,
 }
 
-/// One-time setup of the windows, on the main thread.
-pub fn prepare<R: Runtime>(app: &AppHandle<R>) {
-    for (label, corner) in [
-        (LIST, LIST_CORNER),
-        (PREVIEW, PREVIEW_CORNER),
-        (stack::STACK, STACK_CORNER),
-    ] {
-        if let Some(w) = app.get_webview_window(label) {
-            round_corners(&w, corner);
-            let _ = w.hide();
-        }
+/// How round the corners of a window are.
+pub fn corner(label: &str) -> f64 {
+    match label {
+        LIST => LIST_CORNER,
+        PREVIEW => PREVIEW_CORNER,
+        _ => STACK_CORNER,
     }
 }
 
@@ -75,6 +69,9 @@ fn show<R: Runtime>(
     view: View,
 ) {
     remember_frontmost(app);
+    if !lifecycle::request(app, label, Some(view)) {
+        return;
+    }
     let Some(w) = app.get_webview_window(label) else {
         eprintln!("the {label} window is missing");
         return;
@@ -141,6 +138,7 @@ fn after_hide<R: Runtime>(app: &AppHandle<R>) {
         {
             *lock(&state.target) = None;
             lock(&state.deleted).clear();
+            lifecycle::after_hide(app);
         }
     }
 }

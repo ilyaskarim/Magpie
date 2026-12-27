@@ -7,6 +7,7 @@ import { useDeletion } from "./useDeletion";
 import { useHistory } from "./useHistory";
 import { useKeyboard } from "./useKeyboard";
 import type { LargePreviewState } from "./useLargePreview";
+import { useLifecycle } from "./useLifecycle";
 import { useLists } from "./useLists";
 import { usePaste } from "./usePaste";
 import { useSettings } from "./useSettings";
@@ -106,6 +107,8 @@ export function useMagpie(
     });
     return () => void listening.then((off) => off()).catch(() => {});
   }, [applyFilter, windowShown, resetDeletion, onShown]);
+  // After the listener above, so that it does not miss being shown.
+  useLifecycle(history.loaded, editing !== null);
 
   return {
     history,

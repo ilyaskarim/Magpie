@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Magpie",
         "width": 380,
         "height": 600,
@@ -25,6 +26,7 @@
       },
       {
         "label": "preview",
+        "create": false,
         "title": "Magpie",
         "width": 1240,
         "height": 196,
@@ -37,6 +39,7 @@
       },
       {
         "label": "stack",
+        "create": false,
         "title": "Paste Stack",
         "width": 300,
         "height": 340,

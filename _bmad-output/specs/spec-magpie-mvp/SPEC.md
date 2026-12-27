@@ -89,7 +89,7 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
 - No network calls, no telemetry, no account. Data never leaves the machine.
 - Storage sits behind a trait and every item has a stable UUID, so sync can be added later.
 - Idle CPU near zero: OS change notifications where they exist; polling only where they do not, at a documented, sane interval.
-- The two history windows (preview panel and list) are created once and kept hidden; they are never recreated.
+- The preview panel is always loaded, so it opens at once. The other windows exist only while they are used, and a used panel is replaced while hidden, to save memory.
 - No `unwrap()` on anything touching the OS or disk; errors reach the UI as readable messages.
 - The OS clipboard sits behind a trait; dedupe, retention, search and privacy tests run against a fake.
 - The product name is defined in one place; nothing is copied from Paste's name, design, icons or copy.

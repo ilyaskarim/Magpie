@@ -4,6 +4,7 @@
 pub mod commands;
 pub mod error;
 pub mod hotkey;
+pub mod lifecycle;
 pub mod organize;
 mod placement;
 mod screens;
@@ -37,6 +38,7 @@ use state::{AppState, SharedStore};
 pub const EVENT_HISTORY_CHANGED: &str = "history-changed";
 pub const EVENT_SETTINGS_CHANGED: &str = "settings-changed";
 pub const EVENT_WINDOW_SHOWN: &str = "window-shown";
+pub const EVENT_WINDOW_IDLE: &str = "window-idle";
 
 /// How often old items are removed while the app runs (AD-15).
 const RETENTION_INTERVAL: Duration = Duration::from_secs(60 * 60);

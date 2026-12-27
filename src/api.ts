@@ -214,6 +214,17 @@ export function onSettingsChanged(cb: () => void): Promise<UnlistenFn> {
   return getCurrentWebviewWindow().listen("settings-changed", () => cb());
 }
 
+/** Says that this window has its content and can be shown. */
+export const windowReady = (): Promise<void> => invoke("window_ready");
+
+/** Lets this window go; the backend makes a new one when it is needed. */
+export const releaseWindow = (): Promise<void> => invoke("release_window");
+
+/** Fires when no window was used for a while. */
+export function onWindowIdle(cb: () => void): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen("window-idle", () => cb());
+}
+
 export type ShownView = "history" | "settings";
 
 /** Fires whenever the backend shows this window (AD-17). */

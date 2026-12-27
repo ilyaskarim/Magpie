@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use super::commands::{PasteOutcomeDto, store};
 use super::error::AppResult;
 use super::state::AppState;
-use super::{emit_history_changed, placement, screens, window};
+use super::{emit_history_changed, lifecycle, placement, screens, window};
 use crate::adapters::clipboard::SystemClipboard;
 use crate::adapters::{
     SystemFileLocator, SystemFrontmost, SystemPaster, WATCHES_PASTE, start_paste_watch,
@@ -115,15 +115,8 @@ fn open<R: Runtime>(app: &AppHandle<R>, previous: Option<TargetApp>) {
     let handle = app.clone();
     let shown = app.run_on_main_thread(move || {
         window::hide(&handle);
-        let Some(w) = handle.get_webview_window(STACK) else {
-            return;
-        };
-        if let Some(screen) = screens::with_cursor(&handle) {
-            screens::place(&w, placement::stack_area(&screen));
-        }
-        // Not focused: the user goes on in the app they are in.
-        if let Err(e) = w.show() {
-            eprintln!("could not show the Paste Stack: {e}");
+        if lifecycle::request(&handle, STACK, Some(window::View::History)) {
+            present(&handle);
         }
     });
     if let Err(e) = shown {
@@ -162,13 +155,44 @@ fn watch<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// Shows the window, now that it is there. On the main thread.
+pub fn present<R: Runtime>(app: &AppHandle<R>) {
+    let Some(w) = app.get_webview_window(STACK) else {
+        return;
+    };
+    if let Some(screen) = screens::with_cursor(app) {
+        screens::place(&w, placement::stack_area(&screen));
+    }
+    // Not focused: the user goes on in the app they are in.
+    if let Err(e) = w.show() {
+        eprintln!("could not show the Paste Stack: {e}");
+    }
+    // Closed again while it was loading.
+    if !app.state::<AppState>().stack.is_open() {
+        dismiss(app);
+    }
+}
+
+fn dismiss<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(STACK) {
+        let _ = w.hide();
+    }
+    lifecycle::release(app, STACK);
+}
+
 pub fn close<R: Runtime>(app: &AppHandle<R>) {
     let own = &app.state::<AppState>().stack;
     *lock(&own.stack) = None;
     own.changes.fetch_add(1, Ordering::SeqCst);
     stop_paste_watch();
-    if let Some(w) = app.get_webview_window(STACK) {
-        let _ = w.hide();
+    let handle = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || {
+        // Opened again meanwhile.
+        if !handle.state::<AppState>().stack.is_open() {
+            dismiss(&handle);
+        }
+    }) {
+        eprintln!("could not close the Paste Stack: {e}");
     }
 }
 

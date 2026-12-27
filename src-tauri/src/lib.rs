@@ -17,7 +17,7 @@ mod shell;
 use tauri::Manager;
 
 use shell::state::AppState;
-use shell::{commands, hotkey, organize, stack, tray, window};
+use shell::{commands, hotkey, lifecycle, organize, stack, tray, window};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -39,6 +39,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             window::hide_window,
             window::open_window,
+            lifecycle::window_ready,
+            lifecycle::release_window,
             commands::search,
             commands::source_apps,
             commands::item_html,
@@ -94,7 +96,8 @@ pub fn run() {
             if let Ok(store) = &state.store {
                 shell::run_retention(handle, store);
             }
-            window::prepare(handle);
+            // Loaded ahead, so that it opens at once.
+            lifecycle::request(handle, window::PREVIEW, None);
             tray::create(handle, &settings)?;
 
             if let Err(e) = hotkey::register_all(handle, &settings) {
@@ -111,8 +114,20 @@ pub fn run() {
             Ok(())
         });
 
-    if let Err(e) = builder.run(tauri::generate_context!()) {
-        eprintln!("fatal: could not start the application: {e}");
-        std::process::exit(1);
+    match builder.build(tauri::generate_context!()) {
+        Ok(app) => app.run(|_, event| {
+            // For a moment there can be no window at all. Quitting from a
+            // menu comes with a code.
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = event
+            {
+                api.prevent_exit();
+            }
+        }),
+        Err(e) => {
+            eprintln!("fatal: could not start the application: {e}");
+            std::process::exit(1);
+        }
     }
 }

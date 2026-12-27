@@ -57,7 +57,7 @@ with `AD-n` IDs are defined in
 - **Why:** a clipboard manager lives in the background. Two instances
   would both record the clipboard and fight over the hotkey.
 
-### Two windows, created at startup, hidden and shown
+### Two windows, hidden and shown
 
 - **Chosen:** `preview` (the wide panel) and `main` (the list and settings
   under the tray icon) are declared in `tauri.conf.json` with
@@ -65,8 +65,8 @@ with `AD-n` IDs are defined in
   a time. The paste-back app is forgotten only when both are hidden, so it
   survives going from one window to the other.
 - **Alternative:** one window that changes size and content.
-- **Why:** the brief's under-150 ms target. Creating a webview on demand
-  costs far more than showing a hidden one.
+- **Why:** the brief's under-150 ms target. When the windows exist is decided
+  in "Windows exist only while they are needed".
 
 ### Tray click: the list on left, the menu on right, on both systems
 
@@ -433,3 +433,19 @@ ones where a reasonable person might have chosen differently:
   menu, or about keys typed in password fields, so the stack does not move on
   after those. Two pastes within 300 ms paste the same item twice. Needs the
   Accessibility permission, like pasting itself.
+
+### Windows exist only while they are needed
+
+- **Chosen:** only the panel is loaded ahead. The list and the Paste Stack are
+  made when they are opened. After two minutes without the list or the panel,
+  the list goes, and a fresh hidden panel replaces the used one. The Paste
+  Stack goes when it is closed. A window with an unsaved edit stays.
+- **Why:** every window is a WebKit process of its own that grows with use
+  (the panel from about 25 to 80-100 MB) and does not shrink when hidden.
+  Before, Magpie used 208-246 MB when idle; now about 80 MB. The owner asked
+  for this on 2026-12-27.
+- **Cost:** a window that has to be made took 90-130 ms to appear on the
+  development Mac, against under 10 ms for a hidden one. That is still within
+  the brief's 150 ms.
+- A window is shown only once its page reports that it has its content, so it
+  never flashes empty.

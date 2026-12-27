@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use super::lifecycle::Lifecycle;
 use super::stack::StackState;
 use super::tray::ClickAction;
 use crate::adapters::sqlite::SqliteStore;
@@ -46,6 +47,7 @@ pub struct AppState {
     /// The global shortcut is released while a new one is recorded.
     pub recording_shortcut: Mutex<bool>,
     pub stack: StackState,
+    pub lifecycle: Lifecycle,
 }
 
 impl AppState {
@@ -66,6 +68,7 @@ impl AppState {
             tray_press: Mutex::new(None),
             recording_shortcut: Mutex::new(false),
             stack: StackState::default(),
+            lifecycle: Lifecycle::default(),
         }
     }
 
