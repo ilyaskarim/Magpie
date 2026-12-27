@@ -1,13 +1,118 @@
+<div align="center">
+
+<img src="docs/images/icon.png" width="96" alt="The Magpie icon: a small bird">
+
 # Magpie
 
-A local-first, cross-platform clipboard manager. Magpie records what you
-copy, keeps it searchable, and pastes any past item into the app you're
-working in. No account, no telemetry, no network calls: your history never
-leaves your machine.
+**A clipboard manager that remembers what you copy, and keeps it to itself.**
 
-Status: early development. Windows and macOS first; Linux later.
+No account, no telemetry, no network calls. Your history never leaves your computer.
 
-## Requirements
+[**Download for macOS**](https://github.com/ilyaskarim/Magpie/releases/latest) ·
+[Features](#features) · [Shortcuts](#shortcuts) · [Development](#development) ·
+[Changelog](changelog.md)
+
+[![Latest release](https://img.shields.io/github/v/release/ilyaskarim/Magpie?label=release&color=8a5a00)](https://github.com/ilyaskarim/Magpie/releases/latest)
+[![Checks](https://github.com/ilyaskarim/Magpie/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/ilyaskarim/Magpie/actions/workflows/checks.yml)
+
+</div>
+
+![The Magpie panel at the bottom of the screen, with a text, a picture, a link, a colour and a PDF as cards](docs/images/panel.webp)
+
+<p align="center"><sub>The screenshots show example content.</sub></p>
+
+## Features
+
+- **Everything you copy:** text, links, colours, pictures and files, each with
+  a fitting preview.
+- **Find it again:** search as you type, or filter by type, app and date. On
+  macOS, search also finds pictures by the words in them.
+- **Keep it in order:** pin items, sort them into named lists, give them a name
+  and edit their text.
+- **Paste your way:** one item or several at once, with or without formatting.
+- **Your files stay where they are:** Magpie keeps a reference and a small
+  picture, never a copy. If an original is deleted, its item stays, marked
+  "Original deleted", but can no longer be pasted.
+- **Your rules:** pause capture, ignore apps (macOS), limit how much is kept,
+  and choose the shortcuts and sounds.
+
+### In the menu bar
+
+Click the bird to see your history as a list, your lists and the settings.
+
+![The menu bar window three times: the history, the settings and the choice of lists](docs/images/windows.webp)
+
+### Name and edit
+
+Fix a typo or give an item a name you will remember. The original stays as it
+is.
+
+![The editor above the cards, with a field for the name and one for the text](docs/images/edit.webp)
+
+### Paste Stack
+
+Copy several things in a row, then paste them one by one in any app. macOS only.
+
+<p align="center"><img src="docs/images/stack.webp" width="520" alt="The Paste Stack window: one of four items is pasted and the next one is highlighted"></p>
+
+## Install
+
+1. Download the `.dmg` from the
+   [latest release](https://github.com/ilyaskarim/Magpie/releases/latest), open
+   it and drag Magpie to Applications.
+2. Open Magpie. macOS blocks it the first time, because it is not notarised by
+   Apple. Go to **System Settings > Privacy & Security**, scroll down and choose
+   **Open Anyway**.
+3. To let Magpie paste for you, allow it under **Privacy & Security >
+   Accessibility** when it asks.
+
+Magpie has no Dock icon; look for the bird in the menu bar.
+
+| System | Status |
+| --- | --- |
+| macOS | Available, for Apple and Intel chips. Tested on macOS 26. |
+| Windows | In progress. It can be built from source, but does not paste by itself or ignore apps yet. |
+| Linux | Planned. |
+
+## Shortcuts
+
+On Windows, use <kbd>Ctrl</kbd> instead of <kbd>Cmd</kbd>.
+
+| Keys | What they do |
+| --- | --- |
+| <kbd>Cmd</kbd> <kbd>Shift</kbd> <kbd>V</kbd> | Open the panel |
+| <kbd>Cmd</kbd> <kbd>Shift</kbd> <kbd>C</kbd> | Open the Paste Stack (macOS) |
+| <kbd>Enter</kbd> | Paste the selected items |
+| <kbd>Shift</kbd> <kbd>Enter</kbd> | Paste without formatting |
+| <kbd>Cmd</kbd> <kbd>1</kbd> to <kbd>9</kbd> | Paste one of the first nine; add <kbd>Shift</kbd> to leave out the formatting |
+| <kbd>Shift</kbd> with an arrow key | Select several |
+| <kbd>Tab</kbd> | Go through all items, pinned items and your lists |
+| <kbd>Cmd</kbd> <kbd>F</kbd> | Filter |
+| <kbd>Cmd</kbd> <kbd>P</kbd> | Pin or unpin |
+| <kbd>Cmd</kbd> <kbd>L</kbd> | Add to a list |
+| <kbd>Cmd</kbd> <kbd>E</kbd> | Name or edit |
+| <kbd>Space</kbd> | Show the item large, in the panel (<kbd>Cmd</kbd> <kbd>Y</kbd> while searching) |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Delete (<kbd>Cmd</kbd> <kbd>Backspace</kbd> while searching) |
+| <kbd>Cmd</kbd> <kbd>Z</kbd> | Undo deleting, until the window closes |
+| <kbd>Esc</kbd> | Close |
+
+The first two can be changed in the settings.
+
+## Your data
+
+History is stored in SQLite, with images as files next to it, under the app's local data folder
+(`~/Library/Application Support/app.magpie.desktop/` on macOS,
+`%LOCALAPPDATA%\app.magpie.desktop\` on Windows).
+
+Deleted items are also overwritten in the database.
+
+## Development
+
+Magpie is built with [Tauri 2](https://v2.tauri.app), Rust, React and
+TypeScript. The reasons behind less obvious choices are in
+[DECISIONS.md](DECISIONS.md).
+
+### Requirements
 
 | Tool | Version |
 | --- | --- |
@@ -22,76 +127,31 @@ Platform prerequisites for Tauri 2 are listed at
 - **Windows:** Microsoft C++ Build Tools ("Desktop development with C++")
   and WebView2 (preinstalled on Windows 10 1803+ and Windows 11).
 
-## Setup
+### Run
 
 ```sh
 git clone https://github.com/ilyaskarim/Magpie.git
 cd Magpie
 npm install
-```
-
-## Run (development)
-
-```sh
 npm run tauri dev
 ```
 
-Magpie runs in the background. It has no Dock icon on macOS; look for it
-in the menu bar (macOS) or the system tray (Windows).
-
-- **Open the preview panel** at the bottom of the screen:
-  <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> on macOS,
-  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> on Windows, or "Open Magpie"
-  from the tray menu.
-- **Open the list:** left-click the tray icon; click again to close it.
-- **Open the menu:** right-click the tray icon, or click the bird in either
-  window. It pauses capture, opens the settings and quits.
-- **Paste an item:** click it, or select it with the arrow keys and press
-  <kbd>Enter</kbd>. Type to search, <kbd>Tab</kbd> goes through all
-  items, pinned items and your lists, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> pins.
-  <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>9</kbd> pastes one of
-  the first nine at once. Add <kbd>Shift</kbd> to leave out the formatting.
-- **Filter:** <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> narrows items down
-  by type, app or date. On macOS, searching also finds pictures by the words
-  in them.
-- **Select several:** hold <kbd>Shift</kbd> with the arrow keys, then paste,
-  delete or pin them together.
-- **Delete:** <kbd>Delete</kbd> or <kbd>Backspace</kbd>; while there is search
-  text, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Backspace</kbd>.
-  <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it until the window
-  closes. "Clear history" is in the settings.
-- **Look closer:** <kbd>Space</kbd> in the panel shows the selected item large
-  (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Y</kbd> while searching).
-- **Lists:** <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>L</kbd> puts the selected
-  items in named lists. They stay there, like pinned items.
-- **Name or edit:** <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>E</kbd> gives an item a
-  name and changes its text, or saves it as a new item.
-- **Paste Stack** (macOS): <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> or the
-  menu opens it. Copy several things, then press <kbd>Cmd</kbd>+<kbd>V</kbd>
-  once for each, in any app.
-- **Dismiss a window:** <kbd>Esc</kbd>, or click anywhere else.
-
-Copied files are kept as references, not copies. If an original is deleted,
-its item stays, marked "Original deleted", but can no longer be pasted.
-
-The shortcuts, plain text, sounds, animations, limits, ignored apps and launch
-at login are in the Settings tab of the list. Ignoring apps does not work on Windows yet: Magpie
-cannot tell there which app a copy came from.
-
 To keep test runs away from your real history, a debug build can use a
-throwaway data folder (ignored by release builds):
+throwaway data folder (ignored by release builds). Such a run also leaves
+launch at login alone.
 
 ```sh
 MAGPIE_DATA_DIR=/tmp/magpie-dev npm run tauri dev
 ```
 
-Such a run also leaves launch at login alone.
+### Test
 
-History is stored in SQLite, with images as files next to it, under the app's local data folder
-(`~/Library/Application Support/app.magpie.desktop/` on macOS,
-`%LOCALAPPDATA%\app.magpie.desktop\` on Windows).
+```sh
+npm run test:ui                 # the interface, in your installed Chrome
+cd src-tauri && cargo test      # the Rust side
+```
 
-## Build
+### Build
 
 ```sh
 npm run tauri build
@@ -111,14 +171,8 @@ certificate is for this Mac only, not for distributing the app.
 
 The installer or app bundle is written to `src-tauri/target/release/bundle/`.
 
-## Tests
-
-```sh
-cd src-tauri
-cargo test
-```
-
-## BMad Method
+<details>
+<summary><b>BMad Method</b></summary>
 
 Planning and stories are run with the [BMad Method](https://docs.bmad-method.org/)
 (v6.12.4, `bmm` module), set up for Claude Code. The installed skills live
@@ -135,7 +189,10 @@ npx bmad-method@6.12.4 install --directory . --modules bmm --tools claude-code -
 
 Then start Claude Code in the repo and run `/bmad-help`.
 
-## Renaming the app
+</details>
+
+<details>
+<summary><b>Renaming the app</b></summary>
 
 The user-facing name is `productName` in `src-tauri/tauri.conf.json`.
 Rust reads it through `app_name()` and the frontend through
@@ -143,3 +200,5 @@ Rust reads it through `app_name()` and the frontend through
 identifier (`app.magpie.desktop`) are internal identifiers. Change them
 only if you also want a new identity on disk, because the identifier
 decides where user data is stored.
+
+</details>
