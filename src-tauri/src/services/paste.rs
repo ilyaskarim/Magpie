@@ -97,7 +97,7 @@ pub enum PasteOutcome {
 ///
 /// 1. read the item (a missing item is an error, nothing else happens and
 ///    the window stays open);
-/// 2. write the clipboard, marking the write as Magpie's own (AD-7);
+/// 2. write every stored representation, marking the write as Magpie's own (AD-7);
 /// 3. only after a successful write, move the item to the top
 ///    (`last_copied_at = now`, `source_app` unchanged);
 /// 4. without a target or without the permission, stop here with the window
@@ -123,10 +123,10 @@ where
     P: Paster + ?Sized,
 {
     // One store operation per lock (AD-11).
-    let text = lock(store).get_text(item_id)?;
+    let content = lock(store).get_content(item_id)?;
 
     own_seq.begin();
-    if let Err(e) = clipboard.write_text(&text) {
+    if let Err(e) = clipboard.write(&content) {
         own_seq.cancel();
         return Err(e);
     }
@@ -168,7 +168,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use crate::domain::{CoreError, NewCapture};
+    use crate::domain::{ClipboardContent, CoreError, ItemContent, NewCapture, Settings};
     use crate::ports::clipboard::fakes::FakeClipboard;
     use crate::ports::frontmost::fakes::FakeFrontmost;
     use crate::ports::paster::fakes::FakePaster;
@@ -236,7 +236,7 @@ mod tests {
         /// Copied, moved to the top with no new row, and hidden `hidden`
         /// times.
         fn assert_copied_and_bumped(&self, hidden: usize) {
-            assert_eq!(*self.clip.writes.borrow(), ["old text"]);
+            assert_eq!(self.clip.written_texts(), ["old text"]);
             assert_eq!(self.hidden.get(), hidden);
             let items = lock(&self.store).list_recent(10).unwrap();
             assert_eq!(items.len(), 2, "no new row");
@@ -354,7 +354,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, CoreError::NotFound));
-        assert!(f.clip.writes.borrow().is_empty());
+        assert!(f.clip.written.borrow().is_empty());
         assert_eq!(f.hidden.get(), 0, "window stays open");
         assert!(paster.activated.borrow().is_empty());
         assert_eq!(lock(&f.store).list_recent(1).unwrap()[0].last_copied_at, 2);
@@ -388,6 +388,7 @@ mod tests {
             &FakeFrontmost(Some("Terminal".into())),
             &f.store,
             &f.own,
+            &Settings::default(),
             20,
         )
         .unwrap();
@@ -405,6 +406,7 @@ mod tests {
             &FakeFrontmost(Some("Terminal".into())),
             &f.store,
             &f.own,
+            &Settings::default(),
             30,
         )
         .unwrap();
@@ -445,5 +447,36 @@ mod tests {
         own.cancel();
         assert!(!own.is_own(Some(11)), "cancel ends the pending state");
         assert!(own.is_own(Some(10)));
+    }
+
+    #[test]
+    fn all_representations_are_written_together() {
+        let f = fixture();
+        let copied = ClipboardContent {
+            text: Some("a.txt".into()),
+            html: Some("<b>a</b>".into()),
+            image: FakeClipboard::with_image([1; 4]).image,
+            files: vec!["/tmp/a.txt".into()],
+        };
+        let capture = NewCapture::from_clipboard(copied.clone(), None, 3).unwrap();
+        let id = lock(&f.store).record(&capture).unwrap().id;
+        paste(
+            &id,
+            None,
+            &f.store,
+            &f.clip,
+            &FakePaster::granted(),
+            &f.own,
+            10,
+            &|| {},
+        )
+        .unwrap();
+        let expected = ItemContent {
+            text: copied.text,
+            html: copied.html,
+            image: copied.image.map(|i| i.image),
+            files: copied.files,
+        };
+        assert_eq!(*f.clip.written.borrow(), [expected]);
     }
 }

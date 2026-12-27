@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the history window",
+  "description": "Capability for the list and preview windows",
   "windows": [
-    "main"
+    "main",
+    "preview"
   ],
   "permissions": [
     "core:default"

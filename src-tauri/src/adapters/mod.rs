@@ -4,21 +4,33 @@
 pub mod clipboard;
 pub mod sqlite;
 
+/// For naming shortcuts (`⌘` or `Ctrl`) and other per-platform conventions
+/// outside the adapters.
+pub const IS_MACOS: bool = cfg!(target_os = "macos");
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+mod macos_ui;
+#[cfg(target_os = "macos")]
 pub use macos::{SystemFrontmost, SystemPaster};
+#[cfg(target_os = "macos")]
+pub use macos_ui::{SystemPlayer, round_corners};
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{SystemFrontmost, SystemPaster};
+pub use windows::{SystemFrontmost, SystemPaster, SystemPlayer};
+
+/// Windows rounds the corners of borderless windows itself.
+#[cfg(not(target_os = "macos"))]
+pub fn round_corners<R: tauri::Runtime>(_window: &tauri::WebviewWindow<R>, _radius: f64) {}
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod other {
     use crate::domain::error::CoreResult;
     use crate::domain::{CoreError, TargetApp};
-    use crate::ports::{Frontmost, Paster};
+    use crate::ports::{Frontmost, Paster, SoundPlayer};
 
     /// Frontmost-app lookup is not implemented on this platform.
     pub struct SystemFrontmost;
@@ -61,6 +73,15 @@ mod other {
             Err(CoreError::Paste("not available on this platform".into()))
         }
     }
+
+    /// Sounds are not implemented on this platform.
+    pub struct SystemPlayer;
+
+    impl SoundPlayer for SystemPlayer {
+        fn play(&self, _wav: Vec<u8>) -> CoreResult<()> {
+            Ok(())
+        }
+    }
 }
 #[cfg(not(any(target_os = "macos", windows)))]
-pub use other::{SystemFrontmost, SystemPaster};
+pub use other::{SystemFrontmost, SystemPaster, SystemPlayer};

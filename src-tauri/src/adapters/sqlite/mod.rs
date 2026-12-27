@@ -1,6 +1,9 @@
 //! SQLite history store (AD-16): `seq` primary key, stable `id`, FTS5 index
 //! kept in sync by triggers, WAL journal.
 
+mod images;
+#[cfg(test)]
+mod kinds_tests;
 mod migrations;
 
 use std::path::Path;
@@ -8,10 +11,13 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::domain::error::CoreResult;
-use crate::domain::item::preview;
+use crate::domain::item::label;
 use crate::domain::search::fts_query;
-use crate::domain::{CoreError, ItemKind, ItemSummary, NewCapture, Recorded};
+use crate::domain::{
+    CoreError, ImageData, ImageRef, ItemContent, ItemKind, ItemSummary, NewCapture, Recorded,
+};
 use crate::ports::Store;
+use images::ImageFiles;
 
 /// Characters fetched from SQLite per row (after trimming leading space, tab,
 /// LF and CR) before the domain caps the preview, so a 1 MB item is never
@@ -24,10 +30,12 @@ pub(crate) fn db_err(e: rusqlite::Error) -> CoreError {
 
 pub struct SqliteStore {
     conn: Connection,
+    images: ImageFiles,
 }
 
 impl SqliteStore {
     /// Opens (creating if needed) the database at `path` and migrates it.
+    /// Image files live in `images/` next to it.
     pub fn open(path: &Path) -> CoreResult<Self> {
         let mut conn = Connection::open(path)
             .map_err(|e| CoreError::Storage(format!("could not open {}: {e}", path.display())))?;
@@ -40,7 +48,48 @@ impl SqliteStore {
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(db_err)?;
         migrations::migrate(&mut conn)?;
-        Ok(Self { conn })
+        let images = ImageFiles::open(path.parent().unwrap_or(Path::new("")))?;
+        Ok(Self { conn, images })
+    }
+
+    /// Deletes image files that no row refers to (AD-5), left behind by a
+    /// crash. Returns how many.
+    pub fn sweep_orphans(&self) -> CoreResult<usize> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT image_path FROM items WHERE image_path IS NOT NULL")
+            .map_err(db_err)?;
+        let known = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .and_then(Iterator::collect)
+            .map_err(db_err)?;
+        self.images.sweep(&known)
+    }
+
+    /// Before a row is inserted, writes its image file; for a repeated copy,
+    /// restores the file if it went missing. Returns the path to store and
+    /// whether the file belongs to a row that does not exist yet.
+    fn save_image(&self, c: &NewCapture) -> CoreResult<(Option<String>, bool)> {
+        let Some(image) = &c.image else {
+            return Ok((None, false));
+        };
+        let existing: Option<Option<String>> = self
+            .conn
+            .query_row(
+                "SELECT image_path FROM items WHERE content_hash = ?1",
+                [&c.content_hash],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        let is_new = existing.is_none();
+        let path = match existing {
+            None => ImageFiles::relative_path(&c.id),
+            Some(Some(path)) if !self.images.exists(&path) => path,
+            Some(_) => return Ok((None, false)),
+        };
+        self.images.write(&path, &image.png)?;
+        Ok((Some(path), is_new))
     }
 
     #[cfg(test)]
@@ -54,27 +103,44 @@ impl Store for SqliteStore {
         // Never INSERT OR REPLACE (AD-16): that would delete the row and give
         // it a new `seq`. On a dedupe hit only the recency and source change;
         // an unknown source keeps the known one.
-        let id: String = self
-            .conn
-            .query_row(
-                "INSERT INTO items
-                    (id, kind, content_hash, plain_text, source_app, created_at, last_copied_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
-                 ON CONFLICT (content_hash) DO UPDATE SET
-                    last_copied_at = excluded.last_copied_at,
-                    source_app = COALESCE(excluded.source_app, items.source_app)
-                 RETURNING id",
-                params![
-                    c.id,
-                    c.kind.as_str(),
-                    c.content_hash,
-                    c.plain_text,
-                    c.source_app,
-                    c.at
-                ],
-                |r| r.get(0),
-            )
-            .map_err(db_err)?;
+        let files = (!c.files.is_empty())
+            .then(|| serde_json::to_string(&c.files))
+            .transpose()
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        let (image_path, new_file) = self.save_image(c)?;
+        let result = self.conn.query_row(
+            "INSERT INTO items
+                (id, kind, content_hash, plain_text, html, image_path, image_width,
+                 image_height, file_paths, source_app, created_at, last_copied_at)
+             VALUES (?1, ?2, ?3, nullif(?4, ''), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
+             ON CONFLICT (content_hash) DO UPDATE SET
+                last_copied_at = excluded.last_copied_at,
+                source_app = COALESCE(excluded.source_app, items.source_app)
+             RETURNING id",
+            params![
+                c.id,
+                c.kind.as_str(),
+                c.content_hash,
+                c.plain_text,
+                c.html,
+                image_path,
+                c.image.as_ref().map(|i| i.width),
+                c.image.as_ref().map(|i| i.height),
+                files,
+                c.source_app,
+                c.at
+            ],
+            |r| r.get(0),
+        );
+        let id: String = match result {
+            Ok(id) => id,
+            Err(e) => {
+                if let Some(path) = image_path.filter(|_| new_file) {
+                    self.images.delete(&path);
+                }
+                return Err(db_err(e));
+            }
+        };
         let inserted = id == c.id;
         Ok(Recorded { id, inserted })
     }
@@ -97,7 +163,8 @@ impl Store for SqliteStore {
         };
         let sql = format!(
             "SELECT id, kind, substr(ltrim(plain_text, ' ' || char(9, 10, 13)), 1, ?1), source_app,
-                    created_at, last_copied_at, pinned
+                    created_at, last_copied_at, pinned,
+                    image_path, image_width, image_height, file_paths
              FROM items
              {filter}
              ORDER BY last_copied_at DESC, seq DESC
@@ -106,31 +173,13 @@ impl Store for SqliteStore {
         let mut stmt = self.conn.prepare_cached(&sql).map_err(db_err)?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let rows = stmt
-            .query_map(params![PREVIEW_FETCH_CHARS, limit, fts, pinned_only], |r| {
-                let kind: String = r.get(1)?;
-                let text: Option<String> = r.get(2)?;
-                Ok((
-                    kind,
-                    ItemSummary {
-                        id: r.get(0)?,
-                        kind: ItemKind::Text,
-                        preview: text.as_deref().map(preview).unwrap_or_default(),
-                        source_app: r.get(3)?,
-                        created_at: r.get(4)?,
-                        last_copied_at: r.get(5)?,
-                        pinned: r.get::<_, i64>(6)? != 0,
-                    },
-                ))
-            })
+            .query_map(
+                params![PREVIEW_FETCH_CHARS, limit, fts, pinned_only],
+                SummaryRow::read,
+            )
             .map_err(db_err)?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (kind, mut item) = row.map_err(db_err)?;
-            item.kind = ItemKind::parse(&kind)
-                .ok_or_else(|| CoreError::Storage(format!("unknown item kind {kind:?}")))?;
-            out.push(item);
-        }
-        Ok(out)
+        rows.map(|row| row.map_err(db_err)?.into_summary())
+            .collect()
     }
 
     fn set_pinned(&mut self, id: &str, pinned: bool) -> CoreResult<()> {
@@ -149,17 +198,60 @@ impl Store for SqliteStore {
         Ok(())
     }
 
-    fn get_text(&self, id: &str) -> CoreResult<String> {
-        let text: Option<String> = self
+    fn get_content(&self, id: &str) -> CoreResult<ItemContent> {
+        let (text, html, image, files) = self
             .conn
-            .query_row("SELECT plain_text FROM items WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT plain_text, html, image_path, image_width, image_height, file_paths
+                 FROM items WHERE id = ?1",
+                [id],
+                |r| {
+                    let image = read_image_ref(r, 2)?;
+                    let text: Option<String> = r.get(0)?;
+                    let html: Option<String> = r.get(1)?;
+                    let files: Option<String> = r.get(5)?;
+                    Ok((text, html, image, files))
+                },
+            )
             .optional()
             .map_err(db_err)?
             .ok_or(CoreError::NotFound)?;
-        // Every stage-b/c item is text; non-text kinds arrive in stage e.
-        text.ok_or_else(|| CoreError::Storage("this item has no text".into()))
+        let files = parse_files(files)?;
+        let image = match image {
+            None => None,
+            Some(i) => match self.images.read(&i.path)? {
+                Some(png) => Some(ImageData {
+                    png,
+                    width: i.width,
+                    height: i.height,
+                }),
+                None if text.is_none() && html.is_none() && files.is_empty() => {
+                    return Err(CoreError::Storage(
+                        "the image file of this item is missing".into(),
+                    ));
+                }
+                None => None,
+            },
+        };
+        Ok(ItemContent {
+            text,
+            html,
+            image,
+            files,
+        })
+    }
+
+    fn get_html(&self, id: &str, max_chars: usize) -> CoreResult<Option<String>> {
+        let max = i64::try_from(max_chars).unwrap_or(i64::MAX);
+        self.conn
+            .query_row(
+                "SELECT substr(html, 1, ?2) FROM items WHERE id = ?1",
+                params![id, max],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)?
+            .ok_or(CoreError::NotFound)
     }
 
     fn touch(&mut self, id: &str, at: i64) -> CoreResult<()> {
@@ -177,6 +269,113 @@ impl Store for SqliteStore {
         }
         Ok(())
     }
+
+    fn prune(&mut self, cutoff: i64, max_items: usize) -> CoreResult<usize> {
+        let max = i64::try_from(max_items).unwrap_or(i64::MAX);
+        let tx = self.conn.transaction().map_err(db_err)?;
+        let removed: Vec<Option<String>> = tx
+            .prepare_cached(
+                "DELETE FROM items WHERE pinned = 0 AND (
+                    last_copied_at < ?1
+                    OR seq IN (
+                        SELECT seq FROM items WHERE pinned = 0
+                        ORDER BY last_copied_at DESC, seq DESC LIMIT -1 OFFSET ?2
+                    )
+                 )
+                 RETURNING image_path",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map(params![cutoff, max], |r| r.get(0))?
+                    .collect()
+            })
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        // Only after the commit (AD-5): a rollback must not lose files.
+        for path in removed.iter().flatten() {
+            self.images.delete(path);
+        }
+        Ok(removed.len())
+    }
+
+    fn load_settings(&self) -> CoreResult<Option<String>> {
+        self.conn
+            .query_row("SELECT json FROM settings WHERE id = 1", [], |r| r.get(0))
+            .optional()
+            .map_err(db_err)
+    }
+
+    fn save_settings(&mut self, json: &str) -> CoreResult<()> {
+        self.conn
+            .execute(
+                "INSERT INTO settings (id, json) VALUES (1, ?1)
+                 ON CONFLICT (id) DO UPDATE SET json = excluded.json",
+                [json],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+}
+
+/// A list row before its kind and file list are parsed.
+struct SummaryRow {
+    kind: String,
+    text: Option<String>,
+    files: Option<String>,
+    item: ItemSummary,
+}
+
+impl SummaryRow {
+    fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            kind: r.get(1)?,
+            text: r.get(2)?,
+            files: r.get(10)?,
+            item: ItemSummary {
+                id: r.get(0)?,
+                kind: ItemKind::Text,
+                preview: String::new(),
+                image: read_image_ref(r, 7)?,
+                files: Vec::new(),
+                source_app: r.get(3)?,
+                created_at: r.get(4)?,
+                last_copied_at: r.get(5)?,
+                pinned: r.get::<_, i64>(6)? != 0,
+            },
+        })
+    }
+
+    fn into_summary(self) -> CoreResult<ItemSummary> {
+        let mut item = self.item;
+        item.kind = ItemKind::parse(&self.kind)
+            .ok_or_else(|| CoreError::Storage(format!("unknown item kind {:?}", self.kind)))?;
+        item.files = parse_files(self.files)?;
+        item.preview = label(
+            item.kind,
+            self.text.as_deref().unwrap_or_default(),
+            item.image.as_ref(),
+            &item.files,
+        );
+        Ok(item)
+    }
+}
+
+/// Reads `image_path, image_width, image_height` starting at column `first`.
+fn read_image_ref(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Option<ImageRef>> {
+    let Some(path) = r.get(first)? else {
+        return Ok(None);
+    };
+    Ok(Some(ImageRef {
+        path,
+        width: r.get::<_, Option<u32>>(first + 1)?.unwrap_or(0),
+        height: r.get::<_, Option<u32>>(first + 2)?.unwrap_or(0),
+    }))
+}
+
+fn parse_files(json: Option<String>) -> CoreResult<Vec<String>> {
+    json.map_or(Ok(Vec::new()), |j| {
+        serde_json::from_str(&j)
+            .map_err(|_| CoreError::Storage("a stored file list is unreadable".into()))
+    })
 }
 
 #[cfg(test)]
@@ -194,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn opens_with_wal_and_schema_v1() {
+    fn opens_with_wal_and_latest_schema() {
         let (_d, s) = temp_store();
         let mode: String = s
             .conn()
@@ -337,19 +536,20 @@ mod tests {
         let (_d, mut s) = temp_store();
         let big = "x".repeat(1024 * 1024);
         let r = s.record(&NewCapture::text(big.clone(), None, 1)).unwrap();
-        assert_eq!(s.get_text(&r.id).unwrap(), big);
+        assert_eq!(s.get_content(&r.id).unwrap().text, Some(big));
         let items = s.list_recent(1).unwrap();
         assert_eq!(items[0].preview.chars().count(), 200);
     }
 
     #[test]
-    fn get_text_returns_full_text_or_not_found() {
+    fn get_content_returns_full_text_or_not_found() {
         let (_d, mut s) = temp_store();
         let r = s
             .record(&NewCapture::text("  hello\n".into(), None, 1))
             .unwrap();
-        assert_eq!(s.get_text(&r.id).unwrap(), "  hello\n");
-        assert!(matches!(s.get_text("missing"), Err(CoreError::NotFound)));
+        let content = s.get_content(&r.id).unwrap();
+        assert_eq!(content.text.as_deref(), Some("  hello\n"));
+        assert!(matches!(s.get_content("missing"), Err(CoreError::NotFound)));
     }
 
     #[test]

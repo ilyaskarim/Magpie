@@ -57,18 +57,25 @@ with `AD-n` IDs are defined in
 - **Why:** a clipboard manager lives in the background. Two instances
   would both record the clipboard and fight over the hotkey.
 
-### One window, created at startup, hidden and shown
+### Two windows, created at startup, hidden and shown
 
-- **Chosen:** the `main` window is declared in `tauri.conf.json` with
-  `visible: false`; close and focus loss hide it.
+- **Chosen:** `preview` (the wide panel) and `main` (the list and settings
+  under the tray icon) are declared in `tauri.conf.json` with
+  `visible: false`; close and focus loss hide them. Only one is visible at
+  a time. The paste-back app is forgotten only when both are hidden, so it
+  survives going from one window to the other.
+- **Alternative:** one window that changes size and content.
 - **Why:** the brief's under-150 ms target. Creating a webview on demand
   costs far more than showing a hidden one.
 
-### Tray click behaviour per OS
+### Tray click: the list on left, the menu on right, on both systems
 
-- **Chosen:** macOS: any click opens the menu. Windows: left click opens
-  the history window, right click opens the menu.
-- **Why:** each matches its platform's convention.
+- **Chosen:** left click toggles the list under the icon; right click opens
+  the menu. This replaces "any click opens the menu" on macOS.
+- **Why:** the approved design. The list is the everyday action, and the
+  same menu is also behind the bird button in both windows.
+- A click on the icon first takes focus from the list, which hides it. A
+  click within 300 ms of that counts as "close", so it does not reopen.
 
 ### No opener plugin; strict CSP
 
@@ -76,6 +83,12 @@ with `AD-n` IDs are defined in
   only `'self'`, IPC and local asset/data images.
 - **Why:** the app must make no network calls. The CSP makes an accidental
   remote request from the webview fail.
+
+### Window corners rounded through the view's layer (macOS)
+
+- **Chosen:** the content view's layer is clipped to a radius.
+- **Alternative:** a transparent window, which on macOS needs Tauri's
+  private-API feature.
 
 ## Clipboard
 
@@ -191,9 +204,9 @@ ones where a reasonable person might have chosen differently:
   now". Once it exists, "Open Accessibility settings" opens the pane
   directly instead of the one-time system prompt.
 - **Alternatives:** a `settings` table now; an in-memory flag.
-- **Why:** the settings table and `SettingsService` arrive in stage f, and
-  an in-memory flag would show the explainer on every launch. The marker
-  can move into `Settings` when that exists.
+- **Why:** the settings table did not exist yet, and an in-memory flag
+  would show the explainer on every launch. It stays a file: it is not
+  something the user sets.
 
 ### Paste-back without the permission: copy, say so, then return focus
 
@@ -225,3 +238,42 @@ ones where a reasonable person might have chosen differently:
   50 ms at 10,000 items (13 ms measured). A clipboard history is mostly
   recalled by "the thing I copied recently", so recency order beats
   relevance order.
+
+### Settings load before retention at startup
+
+- **Chosen:** open → migrate → orphan sweep → load settings → retention →
+  hotkey → watcher.
+- **Why:** AD-18 lists retention first, but it needs the user's limits;
+  running it with the defaults could delete items the user chose to keep.
+
+### Unreadable settings: defaults, but paused
+
+- **Chosen:** if the stored settings cannot be used, Magpie starts with the
+  defaults and with capture paused, and logs that without the contents.
+- **Why:** the list of ignored apps is lost with them, so recording could
+  store something private. The tray and both windows show the pause.
+
+### Privacy is checked before anything is read
+
+- Copies marked concealed or transient, copies from ignored apps and copies
+  made while paused are recognised from the format names, the source app and
+  the settings only. No app is ignored by default: password managers mark
+  their copies themselves.
+
+### Sounds are generated, not shipped
+
+- **Chosen:** Chirp, Tap and Pop are synthesised as WAV data in Rust, with
+  the tones from the design, and played by the OS (`NSSound`,
+  `PlaySoundW`). The copy sound plays only after a copy was recorded, and
+  also when a paste could only copy.
+- **Alternative:** audio files and a playback crate.
+- **Why:** no new dependency, no licences, and volume is just a factor.
+
+### HTML previews are rebuilt from an allowlist
+
+- **Chosen:** copied HTML is parsed into an inert document and rebuilt as
+  React elements from a short list of tags, without any attribute.
+- **Alternatives:** a sandboxed iframe per card; a sanitiser library.
+- **Why:** nothing copied can run, load or style anything, and no
+  dependency is needed. Colours and fonts are lost in the preview only;
+  pasting gives back the original.

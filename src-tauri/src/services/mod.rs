@@ -2,6 +2,9 @@
 
 pub mod capture;
 pub mod paste;
+pub mod retention;
+pub mod settings;
+pub mod sound;
 
 /// Now as Unix milliseconds UTC (AD-4).
 pub fn now_ms() -> i64 {

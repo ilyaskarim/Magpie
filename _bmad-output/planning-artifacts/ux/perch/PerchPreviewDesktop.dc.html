@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview panel on the desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; box-sizing: border-box; overflow: hidden; background: #d8d3c6; color: #17181a; font-family: 'Figtree', system-ui, sans-serif">
+<h1 style="position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%)">Preview panel over the app you are using</h1>
+<div style="height: 32px; background: #f4f2ec; display: flex; align-items: center; justify-content: flex-end; padding-right: 120px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" style="flex: none; "><path d="M3 8.5 6.5 7A4 4 0 0 1 14 7.5c0 .8.3 1.4 1 2L22 19l-6.5-3.5A6.5 6.5 0 0 1 6.5 10zM10.2 6.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z" fill="#17181a" fill-rule="evenodd"></path></svg></div>
+<div style="position: absolute; left: 340px; top: 88px; width: 760px; height: 500px; box-sizing: border-box; padding: 32px 40px; border-radius: 12px; background: #ffffff; font-size: 17px; line-height: 1.6"><div style="padding-bottom: 12px; border-bottom: 1px solid #dfe0e2; color: #5c5e63">To: Priya</div><div style="padding: 12px 0; border-bottom: 1px solid #dfe0e2; font-weight: 600">Signed copy</div><p style="margin: 20px 0 0">Hi Priya,</p><p style="margin: 12px 0 0; display: flex; align-items: center"><span style="width: 2px; height: 24px; background: #17181a"></span></p></div>
+<div style="position: absolute; left: 100px; top: 680px; width: 1240px; height: 196px; border-radius: 16px; overflow: hidden; box-shadow: 0 16px 48px rgba(23, 24, 26, .4)"><dc-import name="PerchPreview" hint-size="1240px,196px"></dc-import></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -39,11 +39,21 @@ npm run tauri dev
 Magpie runs in the background. It has no Dock icon on macOS; look for it
 in the menu bar (macOS) or the system tray (Windows).
 
-- **Open the history window:** <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>
-  on macOS, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> on Windows, or
-  "Open Magpie" from the tray menu.
-- **Dismiss it:** <kbd>Esc</kbd>, or click anywhere else.
-- **Quit:** "Quit Magpie" in the tray menu.
+- **Open the preview panel** at the bottom of the screen:
+  <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> on macOS,
+  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> on Windows, or "Open Magpie"
+  from the tray menu.
+- **Open the list:** left-click the tray icon; click again to close it.
+- **Open the menu:** right-click the tray icon, or click the bird in either
+  window. It pauses capture, opens the settings and quits.
+- **Paste an item:** click it, or select it with the arrow keys and press
+  <kbd>Enter</kbd>. Type to search, <kbd>Tab</kbd> switches between all and
+  pinned items, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> pins.
+- **Dismiss a window:** <kbd>Esc</kbd>, or click anywhere else.
+
+The shortcut, sounds, limits, ignored apps and launch at login are in the
+Settings tab of the list. Ignoring apps does not work on Windows yet: Magpie
+cannot tell there which app a copy came from.
 
 To keep test runs away from your real history, a debug build can use a
 throwaway data folder (ignored by release builds):
@@ -52,7 +62,9 @@ throwaway data folder (ignored by release builds):
 MAGPIE_DATA_DIR=/tmp/magpie-dev npm run tauri dev
 ```
 
-History is stored in SQLite under the app's local data folder
+Such a run also leaves launch at login alone.
+
+History is stored in SQLite, with images as files next to it, under the app's local data folder
 (`~/Library/Application Support/app.magpie.desktop/` on macOS,
 `%LOCALAPPDATA%\app.magpie.desktop\` on Windows).
 

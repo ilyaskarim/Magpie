@@ -48,6 +48,9 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
 - **CAP-10**
   - **intent:** A settings screen lets the user change the hotkey, ignored apps, retention limits, launch at login and pause state.
   - **success:** Each setting changed in the UI takes effect without a restart and persists across restarts; invalid input (e.g. an unusable hotkey) shows a readable error.
+- **CAP-11**
+  - **intent:** Short sounds confirm that a copy was recorded and that an item was pasted; the user picks each sound (Chirp, Tap, Pop or None) and the volume.
+  - **success:** The copy sound plays only when a copy was actually recorded (never for private copies or while paused), the paste sound when an item was pasted, and the copy sound when Magpie could only copy; None or volume 0 is silent.
 
 ## Constraints
 
@@ -56,7 +59,7 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
 - No network calls, no telemetry, no account. Data never leaves the machine.
 - Storage sits behind a trait and every item has a stable UUID, so sync can be added later.
 - Idle CPU near zero: OS change notifications where they exist; polling only where they do not, at a documented, sane interval.
-- The history window is created once and kept hidden; it is never recreated.
+- The two history windows (preview panel and list) are created once and kept hidden; they are never recreated.
 - No `unwrap()` on anything touching the OS or disk; errors reach the UI as readable messages.
 - The OS clipboard sits behind a trait; dedupe, retention, search and privacy tests run against a fake.
 - The product name is defined in one place; nothing is copied from Paste's name, design, icons or copy.

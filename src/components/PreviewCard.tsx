@@ -1,0 +1,73 @@
+import type { ItemSummary } from "../api";
+import { relativeTime } from "../time";
+import { Highlight } from "./Highlight";
+import { HtmlPreview } from "./HtmlPreview";
+import { LineIcon, PinIcon } from "./icons";
+import { ItemActions } from "./ItemActions";
+import { optionId, type ItemProps } from "./items";
+
+function CardContent({ item, query }: { item: ItemSummary; query: string }) {
+  switch (item.kind) {
+    case "image":
+      return item.imageUrl ? (
+        <img src={item.imageUrl} alt={item.preview} loading="lazy" draggable={false} />
+      ) : (
+        <div className="card-text">{item.preview}</div>
+      );
+    case "files":
+      return (
+        <ul className="card-files">
+          {item.fileNames.map((name, i) => (
+            <li key={i}>
+              <LineIcon name="file" />
+              <span>{name}</span>
+              {i === item.fileNames.length - 1 && item.fileCount > i + 1 && (
+                <small>+{item.fileCount - i - 1} more</small>
+              )}
+            </li>
+          ))}
+        </ul>
+      );
+    case "html":
+      // While searching, the plain label can show what matched.
+      if (!query.trim()) {
+        return (
+          <div className="card-text">
+            <HtmlPreview id={item.id} label={item.preview} />
+          </div>
+        );
+      }
+      break;
+  }
+  return (
+    <div className="card-text">
+      <Highlight text={item.preview} query={query} />
+    </div>
+  );
+}
+
+/** One item in the preview panel. */
+export function PreviewCard({ item, selected, query, now, onPaste, onPin }: ItemProps) {
+  return (
+    <div
+      id={optionId(item.id)}
+      className={selected ? "card selected" : "card"}
+      role="option"
+      aria-selected={selected}
+      onMouseDown={(e) => e.preventDefault()} // keep focus in the search box
+      onClick={onPaste}
+    >
+      <div className="card-content">
+        <CardContent item={item} query={query} />
+      </div>
+      <div className="card-footer">
+        <span className="card-meta">
+          {item.sourceApp && <b>{item.sourceApp}</b>}
+          <span>{relativeTime(item.lastCopiedAt, now)}</span>
+        </span>
+        {item.pinned && <PinIcon label="Pinned" />}
+        {selected && <ItemActions pinned={item.pinned} onPaste={onPaste} onPin={onPin} />}
+      </div>
+    </div>
+  );
+}

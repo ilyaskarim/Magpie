@@ -1,0 +1,42 @@
+import type { SettingsView } from "../api";
+import { useSave } from "../hooks/useSettings";
+import { IgnoredApps } from "./IgnoredApps";
+import { LimitSettings } from "./LimitSettings";
+import { ErrorRow, Row, Switch } from "./settingsControls";
+import { ShortcutField } from "./ShortcutField";
+import { SoundSettings } from "./SoundSettings";
+
+/** Every setting; each takes effect as soon as it is changed. */
+export function SettingsTab({ settings }: { settings: SettingsView | null }) {
+  const { error, save } = useSave();
+  return (
+    <>
+      <h1 className="settings-title">Settings</h1>
+      {settings && (
+        <div className="settings-scroll">
+          <section className="group">
+            <ShortcutField label={settings.shortcutLabel} />
+            <Row label="Open at login">
+              <Switch
+                label="Open at login"
+                on={settings.launchAtLogin}
+                onChange={(launchAtLogin) => void save({ launchAtLogin })}
+              />
+            </Row>
+            <Row label="Capture what I copy">
+              <Switch
+                label="Capture what I copy"
+                on={!settings.paused}
+                onChange={(capture) => void save({ paused: !capture })}
+              />
+            </Row>
+            <ErrorRow error={error} />
+          </section>
+          <SoundSettings settings={settings} />
+          <LimitSettings settings={settings} />
+          <IgnoredApps apps={settings.ignoredApps} />
+        </div>
+      )}
+    </>
+  );
+}

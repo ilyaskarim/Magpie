@@ -1,21 +1,32 @@
 //! Tauri commands and their DTOs (AD-9).
 
-use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, State};
 
 use super::error::{AppError, AppResult};
 use super::state::{AppState, SharedStore};
-use super::{EVENT_HISTORY_CHANGED, window};
-use crate::adapters::SystemPaster;
+use super::{emit_history_changed, hotkey, settings, window};
 use crate::adapters::clipboard::SystemClipboard;
-use crate::domain::ItemSummary;
-use crate::ports::{ClipboardWriter, Paster, Store};
+use crate::adapters::{IS_MACOS, SystemPaster, SystemPlayer};
+use crate::domain::item::file_name;
+use crate::domain::sound::{SoundKind, SoundName};
+use crate::domain::{ItemSummary, Settings, shortcut};
+use crate::ports::{ClipboardWriter, Paster, SoundPlayer, Store};
 use crate::services::capture::lock;
 use crate::services::now_ms;
 use crate::services::paste::{self, CopiedOnlyReason, PasteOutcome};
+use crate::services::sound;
 
 /// Upper bound on `search`'s `limit`.
 pub const MAX_LIST_LIMIT: u32 = 1000;
+
+/// File names sent with a files item; the preview shows no more.
+const MAX_FILE_NAMES: usize = 3;
+
+/// HTML sent for a preview; more would never fit.
+const MAX_HTML_CHARS: usize = 100_000;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,15 +34,33 @@ pub struct ItemSummaryDto {
     pub id: String,
     pub kind: &'static str,
     pub preview: String,
+    /// Absolute path of the image file, for the asset protocol.
+    pub image_path: Option<String>,
+    /// The first few file names of a files item.
+    pub file_names: Vec<String>,
+    /// How many files there are in all.
+    pub file_count: usize,
     pub source_app: Option<String>,
     pub created_at: i64,
     pub last_copied_at: i64,
     pub pinned: bool,
 }
 
-impl From<ItemSummary> for ItemSummaryDto {
-    fn from(i: ItemSummary) -> Self {
+impl ItemSummaryDto {
+    fn new(i: ItemSummary, data_root: Option<&Path>) -> Self {
+        let image_path = i.image.zip(data_root).map(|(image, root)| {
+            let path = root.join(image.path);
+            path.to_string_lossy().into_owned()
+        });
         Self {
+            image_path,
+            file_count: i.files.len(),
+            file_names: i
+                .files
+                .iter()
+                .take(MAX_FILE_NAMES)
+                .map(|f| file_name(f).to_string())
+                .collect(),
             id: i.id,
             kind: i.kind.as_str(),
             preview: i.preview,
@@ -73,7 +102,17 @@ fn search_impl(
     let store = store(state)?;
     let limit = limit.clamp(1, MAX_LIST_LIMIT) as usize;
     let items = lock(store).search(query, pinned_only, limit)?;
-    Ok(items.into_iter().map(Into::into).collect())
+    Ok(items
+        .into_iter()
+        .map(|i| ItemSummaryDto::new(i, state.data_root.as_deref()))
+        .collect())
+}
+
+/// The start of an item's HTML, for its preview. The UI rebuilds it from an
+/// allowlist and never injects it.
+#[tauri::command(async)]
+pub fn item_html(state: State<'_, AppState>, id: String) -> AppResult<Option<String>> {
+    Ok(lock(store(&state)?).get_html(&id, MAX_HTML_CHARS)?)
 }
 
 /// Pins or unpins item `id` (CAP-6), then tells the UI to refetch (AD-2).
@@ -87,9 +126,7 @@ pub fn set_pinned(
 ) -> AppResult<()> {
     let result = set_pinned_impl(&state, &id, pinned);
     // Emitted on failure too: a missing item means the UI's list is stale.
-    if let Err(e) = app.emit(EVENT_HISTORY_CHANGED, ()) {
-        eprintln!("could not emit {EVENT_HISTORY_CHANGED}: {e}");
-    }
+    emit_history_changed(&app);
     result
 }
 
@@ -148,14 +185,18 @@ pub fn paste_item(
     id: String,
 ) -> AppResult<PasteOutcomeDto> {
     let clipboard = SystemClipboard::new()?;
-    let result = paste_item_impl(&state, &id, &clipboard, &SystemPaster, now_ms(), &|| {
-        window::hide(&app)
-    });
+    let result = paste_item_impl(
+        &state,
+        &id,
+        &clipboard,
+        &SystemPaster,
+        now_ms(),
+        &|| window::hide(&app),
+        &SystemPlayer,
+    );
     // The item moved to the top, or vanished: either way the list changed
     // (AD-2).
-    if let Err(e) = app.emit(EVENT_HISTORY_CHANGED, ()) {
-        eprintln!("could not emit {EVENT_HISTORY_CHANGED}: {e}");
-    }
+    emit_history_changed(&app);
     result
 }
 
@@ -166,6 +207,7 @@ fn paste_item_impl<C, P>(
     paster: &P,
     now: i64,
     hide: &dyn Fn(),
+    player: &dyn SoundPlayer,
 ) -> AppResult<PasteOutcomeDto>
 where
     C: ClipboardWriter + ?Sized,
@@ -183,6 +225,8 @@ where
         now,
         hide,
     )?;
+    let settings = state.settings.snapshot();
+    sound::play(player, &settings, sound::for_paste(outcome));
     Ok(outcome.into())
 }
 
@@ -228,15 +272,14 @@ fn accessibility_status_impl<P: Paster + ?Sized>(
         applies: paster.trust_applies(),
         trusted: paster.is_trusted(),
         asked: state
-            .permission_asked_marker
-            .as_deref()
-            .is_some_and(std::path::Path::exists),
+            .permission_asked_marker()
+            .is_some_and(|marker| marker.exists()),
     }
 }
 
 /// Remembers that the explainer was answered, so it is not shown again.
 fn mark_asked(state: &AppState) -> AppResult<()> {
-    let Some(marker) = state.permission_asked_marker.as_deref() else {
+    let Some(marker) = state.permission_asked_marker() else {
         return Err(AppError::PermissionChoice(
             "no data directory is available".into(),
         ));
@@ -244,7 +287,7 @@ fn mark_asked(state: &AppState) -> AppResult<()> {
     if let Some(dir) = marker.parent() {
         std::fs::create_dir_all(dir).map_err(|e| AppError::PermissionChoice(e.to_string()))?;
     }
-    std::fs::write(marker, b"").map_err(|e| AppError::PermissionChoice(e.to_string()))
+    std::fs::write(&marker, b"").map_err(|e| AppError::PermissionChoice(e.to_string()))
 }
 
 fn mark_asked_or_log(state: &AppState) {
@@ -285,21 +328,125 @@ pub fn dismiss_accessibility_prompt(state: State<'_, AppState>) -> AppResult<()>
     mark_asked(&state)
 }
 
+/// The settings plus how to show the shortcut.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsDto {
+    #[serde(flatten)]
+    settings: Settings,
+    shortcut_label: String,
+    shortcut_menu_label: String,
+}
+
+impl From<Settings> for SettingsDto {
+    fn from(settings: Settings) -> Self {
+        Self {
+            shortcut_label: shortcut::label(&settings.shortcut, IS_MACOS),
+            shortcut_menu_label: shortcut::menu_label(&settings.shortcut, IS_MACOS),
+            settings,
+        }
+    }
+}
+
+/// The settings to change; missing ones stay as they are.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct SettingsPatch {
+    shortcut: Option<String>,
+    launch_at_login: Option<bool>,
+    paused: Option<bool>,
+    copy_sound: Option<SoundName>,
+    paste_sound: Option<SoundName>,
+    volume: Option<i64>,
+    max_age_days: Option<i64>,
+    max_items: Option<i64>,
+    ignored_apps: Option<Vec<String>>,
+}
+
+impl SettingsPatch {
+    fn apply(self, s: &mut Settings) {
+        fn set<T>(field: &mut T, value: Option<T>) {
+            if let Some(value) = value {
+                *field = value;
+            }
+        }
+        set(&mut s.shortcut, self.shortcut);
+        set(&mut s.launch_at_login, self.launch_at_login);
+        set(&mut s.paused, self.paused);
+        set(&mut s.copy_sound, self.copy_sound);
+        set(&mut s.paste_sound, self.paste_sound);
+        set(&mut s.volume, self.volume);
+        set(&mut s.max_age_days, self.max_age_days);
+        set(&mut s.max_items, self.max_items);
+        set(&mut s.ignored_apps, self.ignored_apps);
+    }
+}
+
+#[tauri::command(async)]
+pub fn get_settings(state: State<'_, AppState>) -> SettingsDto {
+    state.settings.snapshot().into()
+}
+
+/// Changes some settings (AD-10). On an error nothing changed, and the
+/// message says why.
+#[tauri::command(async)]
+pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<SettingsDto> {
+    Ok(settings::update(&app, |s| patch.apply(s))?.into())
+}
+
+#[tauri::command(async)]
+pub fn set_paused(app: AppHandle, paused: bool) -> AppResult<()> {
+    settings::update(&app, |s| s.paused = paused)?;
+    Ok(())
+}
+
+/// Tells the shell that the settings screen waits for new shortcut keys, or
+/// has stopped waiting.
+#[tauri::command(async)]
+pub fn set_shortcut_recording(app: AppHandle, recording: bool) -> AppResult<()> {
+    if recording {
+        hotkey::start_recording(&app);
+    } else {
+        hotkey::stop_recording(&app)?;
+    }
+    Ok(())
+}
+
+/// Plays the current copy or paste sound, for the play buttons in settings.
+#[tauri::command(async)]
+pub fn play_sound(state: State<'_, AppState>, kind: SoundKind) {
+    sound::play(&SystemPlayer, &state.settings.snapshot(), kind);
+}
+
+#[tauri::command(async)]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
 
     use crate::adapters::sqlite::SqliteStore;
-    use crate::domain::{ItemKind, NewCapture, TargetApp};
+    use crate::domain::sound::wav;
+    use crate::domain::{ImageRef, ItemKind, NewCapture, TargetApp};
     use crate::ports::clipboard::fakes::FakeClipboard;
     use crate::ports::paster::fakes::FakePaster;
+    use crate::ports::sound::fakes::FakePlayer;
+    use crate::services::settings::SettingsService;
 
     fn state_with(
         store: Result<SharedStore, String>,
-        marker: Option<std::path::PathBuf>,
+        data_root: Option<std::path::PathBuf>,
     ) -> AppState {
-        AppState::new(store, Arc::new(Default::default()), marker)
+        let settings = SettingsService::new(Settings::default(), true);
+        AppState::new(
+            store,
+            Arc::new(settings),
+            Arc::new(Default::default()),
+            data_root,
+        )
     }
 
     fn sqlite_state(dir: &tempfile::TempDir) -> (AppState, String) {
@@ -311,10 +458,7 @@ mod tests {
         store
             .record(&NewCapture::text("newer".into(), None, 2))
             .unwrap();
-        let state = state_with(
-            Ok(Arc::new(Mutex::new(store))),
-            Some(dir.path().join("accessibility-asked")),
-        );
+        let state = state_with(Ok(Arc::new(Mutex::new(store))), Some(dir.path().into()));
         (state, id)
     }
 
@@ -375,21 +519,52 @@ mod tests {
 
     #[test]
     fn dto_is_camel_case_with_lowercase_kind() {
-        let dto: ItemSummaryDto = ItemSummary {
+        let item = ItemSummary {
             id: "x".into(),
             kind: ItemKind::Text,
             preview: "hi".into(),
+            image: Some(ImageRef {
+                path: "images/x.png".into(),
+                width: 1,
+                height: 1,
+            }),
+            files: ["a", "b", "c", "d"].map(|f| format!("/tmp/{f}")).into(),
             source_app: Some("Notes".into()),
             created_at: 1,
             last_copied_at: 2,
             pinned: false,
-        }
-        .into();
+        };
+        let dto = ItemSummaryDto::new(item, Some(Path::new("/root")));
         let json = serde_json::to_value(&dto).unwrap();
         assert_eq!(json["kind"], "text");
         assert_eq!(json["sourceApp"], "Notes");
         assert_eq!(json["lastCopiedAt"], 2);
         assert_eq!(json["createdAt"], 1);
+        assert_eq!(json["imagePath"], "/root/images/x.png");
+        assert_eq!(json["fileNames"], serde_json::json!(["a", "b", "c"]));
+        assert_eq!(json["fileCount"], 4);
+    }
+
+    #[test]
+    fn settings_dto_and_patch_are_camel_case() {
+        let json = serde_json::to_value(SettingsDto::from(Settings::default())).unwrap();
+        assert_eq!(json["maxAgeDays"], 90);
+        assert_eq!(json["copySound"], "Chirp");
+        assert_eq!(
+            json["shortcutLabel"],
+            shortcut::label(&Settings::default().shortcut, IS_MACOS)
+        );
+
+        let patch: SettingsPatch =
+            serde_json::from_str(r#"{"maxItems":10,"pasteSound":"None"}"#).unwrap();
+        let mut settings = Settings::default();
+        patch.apply(&mut settings);
+        assert_eq!(settings.max_items, 10);
+        assert_eq!(settings.paste_sound, SoundName::None);
+        assert_eq!(settings.max_age_days, 90, "the rest is untouched");
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"typo":1}"#).is_err());
+        let kind: SoundKind = serde_json::from_str("\"paste\"").unwrap();
+        assert_eq!(kind, SoundKind::Paste);
     }
 
     #[test]
@@ -403,15 +578,18 @@ mod tests {
         });
         let clip = FakeClipboard::default();
         let paster = FakePaster::granted();
-        let out = paste_item_impl(&state, &id, &clip, &paster, 50, &|| {}).unwrap();
+        let player = FakePlayer::default();
+        let out = paste_item_impl(&state, &id, &clip, &paster, 50, &|| {}, &player).unwrap();
         assert_eq!(out, PasteOutcomeDto::Pasted);
         assert_eq!(*paster.activated.borrow(), [7]);
-        assert_eq!(*clip.writes.borrow(), ["hello"]);
+        assert_eq!(clip.written_texts(), ["hello"]);
         let items = search_impl(&state, None, false, 10).unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].id, id);
         assert_eq!(items[0].source_app.as_deref(), Some("Notes"));
         assert!(state.own_writes.is_own(Some(1)));
+        let paste_sound = wav(SoundName::Chirp, SoundKind::Paste, 60).unwrap();
+        assert_eq!(*player.played.borrow(), [paste_sound]);
     }
 
     #[test]
@@ -429,17 +607,26 @@ mod tests {
             ..FakePaster::default()
         };
         let hidden = std::cell::Cell::new(0);
-        let out = paste_item_impl(&state, &id, &clip, &paster, 50, &|| {
-            hidden.set(hidden.get() + 1)
-        })
+        let player = FakePlayer::default();
+        let out = paste_item_impl(
+            &state,
+            &id,
+            &clip,
+            &paster,
+            50,
+            &|| hidden.set(hidden.get() + 1),
+            &player,
+        )
         .unwrap();
+        let copy_sound = wav(SoundName::Chirp, SoundKind::Copy, 60).unwrap();
+        assert_eq!(*player.played.borrow(), [copy_sound]);
         assert_eq!(
             out,
             PasteOutcomeDto::CopiedOnly {
                 reason: "notTrusted"
             }
         );
-        assert_eq!(*clip.writes.borrow(), ["hello"]);
+        assert_eq!(clip.written_texts(), ["hello"]);
         assert_eq!(hidden.get(), 0, "window stays open for the notice");
         assert!(paster.activated.borrow().is_empty());
         assert_eq!(search_impl(&state, None, false, 1).unwrap()[0].id, id);
@@ -472,6 +659,7 @@ mod tests {
             &FakePaster::default(),
             50,
             &|| {},
+            &FakePlayer::default(),
         )
         .unwrap();
         // No target was saved either; the missing target is reported first.
@@ -493,6 +681,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (state, _) = sqlite_state(&dir);
         let hidden = std::cell::Cell::new(false);
+        let player = FakePlayer::default();
         let err = paste_item_impl(
             &state,
             "gone",
@@ -500,8 +689,10 @@ mod tests {
             &FakePaster::granted(),
             50,
             &|| hidden.set(true),
+            &player,
         )
         .unwrap_err();
+        assert!(player.played.borrow().is_empty());
         assert_eq!(err.to_string(), "This item is no longer in history");
         assert!(!hidden.get());
     }

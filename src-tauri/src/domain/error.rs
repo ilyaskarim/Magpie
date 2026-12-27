@@ -10,6 +10,15 @@ pub enum CoreError {
     NotFound,
     #[error("Paste-back error: {0}")]
     Paste(String),
+    #[error("Sound error: {0}")]
+    Sound(String),
+    /// A rejected settings change. Already a full sentence for the user.
+    #[error("{0}")]
+    Settings(String),
+    /// A shortcut that cannot be used. Already a full sentence for the user;
+    /// `SettingsService` adds which shortcut stays in force.
+    #[error("{0}")]
+    Shortcut(String),
 }
 
 pub type CoreResult<T> = Result<T, CoreError>;

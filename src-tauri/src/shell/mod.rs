@@ -4,27 +4,35 @@
 pub mod commands;
 pub mod error;
 pub mod hotkey;
+mod placement;
+mod screens;
+pub mod settings;
 pub mod state;
 pub mod tray;
 pub mod window;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use crate::adapters::SystemFrontmost;
 use crate::adapters::clipboard::{SystemClipboard, SystemWatcher};
 use crate::adapters::sqlite::SqliteStore;
+use crate::adapters::{IS_MACOS, SystemFrontmost, SystemPlayer};
+use crate::domain::Settings;
+use crate::domain::sound::SoundKind;
 use crate::services;
 use crate::services::paste::OwnWrites;
+use crate::services::settings::SettingsService;
 use error::AppError;
 use state::{AppState, SharedStore};
 
 pub const EVENT_HISTORY_CHANGED: &str = "history-changed";
+pub const EVENT_SETTINGS_CHANGED: &str = "settings-changed";
 pub const EVENT_WINDOW_SHOWN: &str = "window-shown";
 
-/// Marker file in the data root: the Accessibility explainer was answered.
-const PERMISSION_ASKED_MARKER: &str = "accessibility-asked";
+/// How often old items are removed while the app runs (AD-15).
+const RETENTION_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// The user-facing product name, read from `tauri.conf.json` (`productName`).
 pub fn app_name<R: Runtime>(app: &AppHandle<R>) -> String {
@@ -34,7 +42,8 @@ pub fn app_name<R: Runtime>(app: &AppHandle<R>) -> String {
         .unwrap_or_else(|| app.package_info().name.clone())
 }
 
-/// Opens and migrates `<app_local_data_dir>/magpie.db` (AD-16).
+/// Opens and migrates `<app_local_data_dir>/magpie.db` (AD-16), removes
+/// orphaned image files (AD-5) and lets the UI load the others.
 pub fn open_store<R: Runtime>(app: &AppHandle<R>) -> Result<SharedStore, AppError> {
     let root = data_root(app)?;
     std::fs::create_dir_all(&root)
@@ -42,6 +51,11 @@ pub fn open_store<R: Runtime>(app: &AppHandle<R>) -> Result<SharedStore, AppErro
     // `CoreError` already reads "History database error: …"; pass it through
     // rather than adding a second prefix.
     let store = SqliteStore::open(&root.join("magpie.db")).map_err(AppError::Core)?;
+    if let Err(e) = store.sweep_orphans() {
+        eprintln!("could not remove unused image files: {e}");
+    }
+    app.asset_protocol_scope()
+        .allow_directory(root.join("images"), false)?;
     Ok(Arc::new(Mutex::new(store)))
 }
 
@@ -64,16 +78,55 @@ fn data_root<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, AppEr
         .map_err(|e| AppError::Startup(format!("no local data directory: {e}")))
 }
 
+/// Tells both windows to refetch history (AD-2).
+pub fn emit_history_changed<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(e) = app.emit(EVENT_HISTORY_CHANGED, ()) {
+        eprintln!("could not emit {EVENT_HISTORY_CHANGED}: {e}");
+    }
+}
+
+/// Trims history to the limits (AD-15) and tells the UI if anything went.
+/// Does nothing while the user's limits are unknown.
+pub fn run_retention<R: Runtime>(app: &AppHandle<R>, store: &SharedStore) {
+    let Some(settings) = app.state::<AppState>().settings.for_retention() else {
+        return;
+    };
+    match services::retention::run(&**store, &settings, services::now_ms()) {
+        Ok(0) => {}
+        Ok(_) => emit_history_changed(app),
+        Err(e) => eprintln!("could not trim history: {e}"),
+    }
+}
+
+/// Trims history every hour.
+pub fn start_retention_timer<R: Runtime>(app: &AppHandle<R>, store: SharedStore) {
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("retention".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(RETENTION_INTERVAL);
+                run_retention(&app, &store);
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("could not start the hourly clean-up: {e}");
+    }
+}
+
 /// Starts the supervised capture watcher on its own thread (AD-11, AD-18).
-pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore, own: Arc<OwnWrites>) {
+pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore) {
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("capture-watcher".into())
         .spawn(move || {
+            let state = app.state::<AppState>();
+            let settings = || state.settings.snapshot();
+            // Runs once per recorded copy, after the store lock is released.
             let notify = || {
-                if let Err(e) = app.emit(EVENT_HISTORY_CHANGED, ()) {
-                    eprintln!("could not emit {EVENT_HISTORY_CHANGED}: {e}");
-                }
+                services::sound::play(&SystemPlayer, &settings(), SoundKind::Copy);
+                emit_history_changed(&app);
+                run_retention(&app, &store);
             };
             services::capture::supervise(|| {
                 let reader = SystemClipboard::new()?;
@@ -82,7 +135,8 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore, own: Ar
                     &reader,
                     &SystemFrontmost,
                     &*store,
-                    &own,
+                    &state.own_writes,
+                    &settings,
                     &services::now_ms,
                     &notify,
                 )
@@ -93,18 +147,21 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore, own: Ar
     }
 }
 
-/// Registers the managed state, given the outcome of opening the store.
-pub fn manage_state<R: Runtime>(
-    app: &AppHandle<R>,
-    store: Result<SharedStore, AppError>,
-    own: Arc<OwnWrites>,
-) {
+/// Loads the settings and registers the managed state, given the outcome of
+/// opening the store.
+pub fn manage_state<R: Runtime>(app: &AppHandle<R>, store: Result<SharedStore, AppError>) {
     let store = store.map_err(|e| {
         eprintln!("{e}");
         e.to_string()
     });
-    let marker = data_root(app)
-        .ok()
-        .map(|root| root.join(PERMISSION_ASKED_MARKER));
-    app.manage(AppState::new(store, own, marker));
+    let settings = match &store {
+        Ok(store) => SettingsService::load(&**store, IS_MACOS),
+        Err(_) => SettingsService::new(Settings::default(), IS_MACOS),
+    };
+    app.manage(AppState::new(
+        store,
+        Arc::new(settings),
+        Arc::new(OwnWrites::default()),
+        data_root(app).ok(),
+    ));
 }

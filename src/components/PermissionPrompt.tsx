@@ -4,9 +4,9 @@ import {
   openAccessibilitySettings,
   requestAccessibility,
 } from "../api";
+import { useAppName } from "../appName";
 
 interface Props {
-  appName: string;
   /** The system prompt was already shown once; open the pane instead. */
   asked: boolean;
   /** Called once the user has chosen; the prompt then goes away. */
@@ -17,10 +17,10 @@ interface Props {
  * First-run explainer for the macOS Accessibility permission, which Magpie
  * needs to paste into other apps. Without it, items are still copied.
  */
-export function PermissionPrompt({ appName, asked, onDone }: Props) {
+export function PermissionPrompt({ asked, onDone }: Props) {
+  const name = useAppName();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const name = appName || "This app";
 
   const open = async () => {
     setBusy(true);
@@ -55,22 +55,23 @@ export function PermissionPrompt({ appName, asked, onDone }: Props) {
 
   return (
     <section className="permission" aria-labelledby="permission-title">
-      <h2 id="permission-title">Paste with one key</h2>
-      <p>
-        To paste an item straight into the app you were using, {name} needs
-        the Accessibility permission. Without it, Enter copies the item and you
-        press ⌘V yourself.
-      </p>
-      {error && (
-        <p className="permission-error" role="alert">
-          {error}
+      <div className="permission-text">
+        <h2 id="permission-title">Paste with one key</h2>
+        <p>
+          Allow Accessibility and {name} pastes straight into the app you were using. Without it,{" "}
+          {name} copies the item and you press ⌘V yourself.
         </p>
-      )}
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
       <div className="permission-actions">
-        <button type="button" className="primary" onClick={open} disabled={busy}>
-          Open Accessibility settings
+        <button type="button" className="pill primary" onClick={open} disabled={busy}>
+          Open settings
         </button>
-        <button type="button" onClick={later} disabled={busy}>
+        <button type="button" className="pill" onClick={later} disabled={busy}>
           Not now
         </button>
       </div>

@@ -1,16 +1,23 @@
 // The only module that talks to the Rust backend (AD-9). Types mirror the
 // Rust DTOs in src-tauri/src/shell/commands.rs.
 import { getName } from "@tauri-apps/api/app";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 export type ItemKind = "text" | "html" | "image" | "files";
 
 export interface ItemSummary {
   id: string;
   kind: ItemKind;
-  /** Plain-text preview, at most 200 characters. */
+  /** One-line label: text of at most 200 characters, a file name or a size. */
   preview: string;
+  /** Asset-protocol address of an image item's picture. */
+  imageUrl: string | null;
+  /** The first few names of a files item. */
+  fileNames: string[];
+  /** How many files there are in all. */
+  fileCount: number;
   sourceApp: string | null;
   /** Unix milliseconds UTC. */
   createdAt: number;
@@ -25,12 +32,22 @@ export const DEFAULT_LIST_LIMIT = 500;
  * Items matching `query` (each word a prefix, all required), newest first.
  * An empty query lists by recency. `pinnedOnly` serves the Pinned view.
  */
-export function search(
+export async function search(
   query: string,
   pinnedOnly: boolean,
   limit = DEFAULT_LIST_LIMIT,
 ): Promise<ItemSummary[]> {
-  return invoke<ItemSummary[]>("search", { query, pinnedOnly, limit });
+  type Dto = Omit<ItemSummary, "imageUrl"> & { imagePath: string | null };
+  const items = await invoke<Dto[]>("search", { query, pinnedOnly, limit });
+  return items.map(({ imagePath, ...item }) => ({
+    ...item,
+    imageUrl: imagePath && convertFileSrc(imagePath),
+  }));
+}
+
+/** The start of an item's HTML. Untrusted: never inject it. */
+export function itemHtml(id: string): Promise<string | null> {
+  return invoke<string | null>("item_html", { id });
 }
 
 /** Pins or unpins an item; the backend then emits `history-changed`. */
@@ -98,20 +115,89 @@ export function dismissAccessibilityPrompt(): Promise<void> {
   return invoke("dismiss_accessibility_prompt");
 }
 
+export type SoundName = "Chirp" | "Tap" | "Pop" | "None";
+export type SoundKind = "copy" | "paste";
+
+export interface Settings {
+  /** For the backend, e.g. "CmdOrCtrl+Shift+V". */
+  shortcut: string;
+  launchAtLogin: boolean;
+  paused: boolean;
+  copySound: SoundName;
+  pasteSound: SoundName;
+  /** 0 to 100. */
+  volume: number;
+  maxAgeDays: number;
+  maxItems: number;
+  ignoredApps: string[];
+}
+
+/** Mirrors `SettingsDto`: the settings plus how to show the shortcut. */
+export interface SettingsView extends Settings {
+  shortcutLabel: string;
+  shortcutMenuLabel: string;
+}
+
+export function getSettings(): Promise<SettingsView> {
+  return invoke<SettingsView>("get_settings");
+}
+
+/**
+ * Changes some settings; the backend then emits `settings-changed`. Rejects
+ * with a readable message, and changes nothing, if a value is not usable.
+ */
+export function updateSettings(patch: Partial<Settings>): Promise<SettingsView> {
+  return invoke<SettingsView>("update_settings", { patch });
+}
+
+export function setPaused(paused: boolean): Promise<void> {
+  return invoke("set_paused", { paused });
+}
+
+/** While recording, the current shortcut does not open the panel. */
+export function setShortcutRecording(recording: boolean): Promise<void> {
+  return invoke("set_shortcut_recording", { recording });
+}
+
+/** Plays the current copy or paste sound. */
+export function playSound(kind: SoundKind): Promise<void> {
+  return invoke("play_sound", { kind });
+}
+
+export function openWindow(target: "preview" | "settings"): Promise<void> {
+  return invoke("open_window", { target });
+}
+
 export function hideWindow(): Promise<void> {
   return invoke("hide_window");
+}
+
+export function quit(): Promise<void> {
+  return invoke("quit");
 }
 
 export function appName(): Promise<string> {
   return getName();
 }
 
-/** Fires after every change to history; refetch on it (AD-2). */
-export function onHistoryChanged(cb: () => void): Promise<UnlistenFn> {
-  return listen("history-changed", () => cb());
+/** "preview" for the wide panel, "main" for the list. */
+export function windowLabel(): string {
+  return getCurrentWebviewWindow().label;
 }
 
-/** Fires whenever the backend shows the window (AD-17). */
-export function onWindowShown(cb: () => void): Promise<UnlistenFn> {
-  return listen("window-shown", () => cb());
+/** Fires after every change to history; refetch on it (AD-2). */
+export function onHistoryChanged(cb: () => void): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen("history-changed", () => cb());
+}
+
+/** Fires after every change to the settings; refetch on it (AD-2). */
+export function onSettingsChanged(cb: () => void): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen("settings-changed", () => cb());
+}
+
+export type ShownView = "history" | "settings";
+
+/** Fires whenever the backend shows this window (AD-17). */
+export function onWindowShown(cb: (view: ShownView) => void): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen<ShownView>("window-shown", (e) => cb(e.payload));
 }

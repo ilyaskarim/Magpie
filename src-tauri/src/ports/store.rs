@@ -1,5 +1,5 @@
 use crate::domain::error::CoreResult;
-use crate::domain::{ItemSummary, NewCapture, Recorded};
+use crate::domain::{ItemContent, ItemSummary, NewCapture, Recorded};
 
 /// Persistent clipboard history.
 pub trait Store {
@@ -32,29 +32,52 @@ pub trait Store {
     /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
     fn set_pinned(&mut self, id: &str, pinned: bool) -> CoreResult<()>;
 
-    /// The full plain text of an item. [`CoreError::NotFound`] if no item
-    /// has this id.
+    /// Every stored representation of an item. An image whose file is gone is
+    /// left out if something else can stand in for it.
+    /// [`CoreError::NotFound`] if no item has this id.
     ///
     /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
-    fn get_text(&self, id: &str) -> CoreResult<String>;
+    fn get_content(&self, id: &str) -> CoreResult<ItemContent>;
+
+    /// The first `max_chars` characters of an item's HTML, or `None` if it
+    /// has none. [`CoreError::NotFound`] if no item has this id.
+    ///
+    /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
+    fn get_html(&self, id: &str, max_chars: usize) -> CoreResult<Option<String>>;
 
     /// Moves an item to the top: sets `last_copied_at` to `at` and changes
     /// nothing else (AD-7). [`CoreError::NotFound`] if no item has this id.
     ///
     /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
     fn touch(&mut self, id: &str, at: i64) -> CoreResult<()>;
+
+    /// Removes unpinned items last copied before `cutoff`, and the oldest
+    /// unpinned ones beyond the newest `max_items`, with their image files
+    /// (AD-5, AD-15). Returns how many were removed.
+    fn prune(&mut self, cutoff: i64, max_items: usize) -> CoreResult<usize>;
+
+    /// The stored settings as JSON, or `None` if none were ever saved.
+    fn load_settings(&self) -> CoreResult<Option<String>>;
+
+    fn save_settings(&mut self, json: &str) -> CoreResult<()>;
 }
 
 #[cfg(test)]
 pub mod fakes {
     use super::*;
-    use crate::domain::CoreError;
-    use crate::domain::item::preview;
+    use crate::domain::item::label;
+    use crate::domain::{CoreError, ImageRef};
 
     #[derive(Default)]
     pub struct MemoryStore {
         rows: Vec<(String, ItemSummary)>, // (content_hash, summary)
         texts: Vec<(String, String)>,     // (id, full plain text)
+        contents: Vec<(String, ItemContent)>,
+        pub settings: Option<String>,
+        /// Loading settings fails.
+        pub load_fails: bool,
+        /// Saving settings fails.
+        pub save_fails: bool,
     }
 
     impl Store for MemoryStore {
@@ -69,12 +92,19 @@ pub mod fakes {
                     inserted: false,
                 });
             }
+            let image = c.image.as_ref().map(|i| ImageRef {
+                path: format!("images/{}.png", c.id),
+                width: i.width,
+                height: i.height,
+            });
             self.rows.push((
                 c.content_hash.clone(),
                 ItemSummary {
                     id: c.id.clone(),
                     kind: c.kind,
-                    preview: preview(&c.plain_text),
+                    preview: label(c.kind, &c.plain_text, image.as_ref(), &c.files),
+                    image,
+                    files: c.files.clone(),
                     source_app: c.source_app.clone(),
                     created_at: c.at,
                     last_copied_at: c.at,
@@ -82,6 +112,13 @@ pub mod fakes {
                 },
             ));
             self.texts.push((c.id.clone(), c.plain_text.clone()));
+            let content = ItemContent {
+                text: Some(c.plain_text.clone()).filter(|t| !t.is_empty()),
+                html: c.html.clone(),
+                image: c.image.clone(),
+                files: c.files.clone(),
+            };
+            self.contents.push((c.id.clone(), content));
             Ok(Recorded {
                 id: c.id.clone(),
                 inserted: true,
@@ -133,12 +170,47 @@ pub mod fakes {
             Ok(v)
         }
 
-        fn get_text(&self, id: &str) -> CoreResult<String> {
-            self.texts
+        fn get_content(&self, id: &str) -> CoreResult<ItemContent> {
+            self.contents
                 .iter()
                 .find(|(i, _)| i == id)
-                .map(|(_, t)| t.clone())
+                .map(|(_, c)| c.clone())
                 .ok_or(CoreError::NotFound)
+        }
+
+        fn get_html(&self, id: &str, max_chars: usize) -> CoreResult<Option<String>> {
+            let html = self.get_content(id)?.html;
+            Ok(html.map(|h| h.chars().take(max_chars).collect()))
+        }
+
+        fn prune(&mut self, cutoff: i64, max_items: usize) -> CoreResult<usize> {
+            let newest: Vec<String> = self
+                .search(None, false, usize::MAX)?
+                .into_iter()
+                .filter(|r| !r.pinned)
+                .take(max_items)
+                .map(|r| r.id)
+                .collect();
+            let before = self.rows.len();
+            self.rows.retain(|(_, r)| {
+                r.pinned || (r.last_copied_at >= cutoff && newest.contains(&r.id))
+            });
+            Ok(before - self.rows.len())
+        }
+
+        fn load_settings(&self) -> CoreResult<Option<String>> {
+            if self.load_fails {
+                return Err(CoreError::Storage("fake failure".into()));
+            }
+            Ok(self.settings.clone())
+        }
+
+        fn save_settings(&mut self, json: &str) -> CoreResult<()> {
+            if self.save_fails {
+                return Err(CoreError::Storage("fake failure".into()));
+            }
+            self.settings = Some(json.into());
+            Ok(())
         }
 
         fn touch(&mut self, id: &str, at: i64) -> CoreResult<()> {

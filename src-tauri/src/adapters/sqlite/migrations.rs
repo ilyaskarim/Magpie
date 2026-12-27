@@ -49,7 +49,18 @@ CREATE TRIGGER items_fts_au AFTER UPDATE OF plain_text ON items BEGIN
 END;
 "#;
 
-const MIGRATIONS: &[&str] = &[V1];
+/// Settings (AD-10) and image sizes, so lists never open the image files.
+const V2: &str = r#"
+CREATE TABLE settings (
+    id   INTEGER PRIMARY KEY CHECK (id = 1),
+    json TEXT    NOT NULL
+);
+
+ALTER TABLE items ADD COLUMN image_width INTEGER;
+ALTER TABLE items ADD COLUMN image_height INTEGER;
+"#;
+
+const MIGRATIONS: &[&str] = &[V1, V2];
 
 /// The schema version this build expects.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -78,3 +89,6 @@ pub fn migrate(conn: &mut Connection) -> CoreResult<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+pub(super) const V1_FOR_TESTS: &str = V1;
