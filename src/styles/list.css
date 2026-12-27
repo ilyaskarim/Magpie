@@ -36,7 +36,7 @@
   color: var(--bg);
 }
 
-.list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 8px; }
+.list-scroll { position: relative; /* row offsets count from here */ flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 8px; }
 .row { border-radius: 12px; cursor: pointer; scroll-margin: 8px; }
 .row.selected { background: var(--selected); color: var(--selected-fg); }
 .row-main { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 9px 12px; }

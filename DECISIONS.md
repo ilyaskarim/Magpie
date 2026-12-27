@@ -316,7 +316,8 @@ ones where a reasonable person might have chosen differently:
 
 - **Chosen:** every card is 232 px wide, so five fill the panel; the approved
   design widened the selected one to 420 px. The strip glides to the next
-  card, colours fade, and All/Pinned slides in. Settings > Animations turns
+  card, colours fade, and All/Pinned slides in. Deleted cards shrink away
+  while the others close the gap; the deletion itself does not wait. Settings > Animations turns
   this off (on by default), and "Reduce motion" in the system always wins.
 - **Why:** the owner found the changing width distracting. Reopening the
   panel and searching stay instant, so nothing delays a paste.

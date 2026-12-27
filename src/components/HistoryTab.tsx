@@ -1,4 +1,5 @@
 import { useAppName } from "../appName";
+import { useItemMotion } from "../hooks/useItemMotion";
 import { useNumbersShown } from "../hooks/useNumbersShown";
 import { useViewSwitch } from "../hooks/useViewSwitch";
 import type { Magpie } from "../hooks/useMagpie";
@@ -16,6 +17,7 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
   const { history, paste, paused, error, fatal } = magpie;
   const { items } = history;
   const listRef = useViewSwitch(history);
+  useItemMotion(history);
   const numbersShown = useNumbersShown();
   return (
     <>

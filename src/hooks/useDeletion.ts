@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteItems, undoDelete } from "../api";
 import { commandKey } from "../platform";
 import type { History } from "./useHistory";
+import { rememberItems } from "./useItemMotion";
 
 /** How long "Deleted" stays on screen; undoing works longer. */
 const NOTICE_MS = 5000;
@@ -22,6 +23,7 @@ export function useDeletion(
   }, [notice]);
 
   const deleteSelected = useCallback(async () => {
+    rememberItems();
     const ids = takeSelected();
     if (!ids.length) return;
     onActionError(null);
@@ -40,6 +42,7 @@ export function useDeletion(
   const undo = useCallback(async () => {
     onActionError(null);
     setNotice(null);
+    rememberItems();
     try {
       const ids = await undoDelete();
       undoable.current = Math.max(0, undoable.current - 1);

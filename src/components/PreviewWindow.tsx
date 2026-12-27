@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useAppName } from "../appName";
 import { useLargePreview } from "../hooks/useLargePreview";
 import { useMagpie } from "../hooks/useMagpie";
+import { useItemMotion } from "../hooks/useItemMotion";
 import { useNumbersShown } from "../hooks/useNumbersShown";
 import { useViewSwitch } from "../hooks/useViewSwitch";
 import { moves } from "../motion";
@@ -26,11 +27,14 @@ export function PreviewWindow() {
   const { history, paste, fatal } = magpie;
   const stripRef = useRef<HTMLDivElement>(null);
   const cardsRef = useViewSwitch(history);
+  useItemMotion(history);
   const lastReset = useRef(-1);
 
   // Keeps one card visible before the selected one. The first card stays next
   // to the permission prompt if both fit.
   const { items, selectedId, resets } = history;
+  // An item that Undo brings back is selected just before it is listed again.
+  const listed = items.some((i) => i.id === selectedId);
   useEffect(() => {
     const strip = stripRef.current;
     const card = selectedId && document.getElementById(optionId(selectedId));
@@ -43,7 +47,7 @@ export function PreviewWindow() {
     const glide = resets === lastReset.current && moves();
     lastReset.current = resets;
     strip.scrollTo({ left: Math.max(0, left), behavior: glide ? "smooth" : "instant" });
-  }, [selectedId, resets]);
+  }, [selectedId, listed, resets]);
 
   const current = items.find((i) => i.id === selectedId);
   return (

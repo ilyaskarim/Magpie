@@ -158,3 +158,5 @@ input { user-select: text; -webkit-user-select: text; }
 
 /* ⌘1 to ⌘9, while ⌘ is held. */
 .number { flex: none; padding: 1px 6px; border-radius: 6px; background: var(--fg); color: var(--bg); font: inherit; font-size: 12px; font-weight: 600; line-height: 18px; }
+/* A deleted item, while it fades out over the others closing the gap. */
+.leaving { position: absolute; pointer-events: none; }
