@@ -50,6 +50,14 @@ export function itemHtml(id: string): Promise<string | null> {
   return invoke<string | null>("item_html", { id });
 }
 
+/** The start of an item's whole text; null if it has none. */
+export function itemText(id: string): Promise<string | null> {
+  return invoke<string | null>("item_text", { id });
+}
+
+/** What a picture has to fill; "full" is the large preview. */
+export type ThumbnailSize = "row" | "card" | "full";
+
 export interface Thumbnail {
   url: string;
   /** Only the icon of the file's type, not a picture of its contents. */
@@ -60,14 +68,32 @@ export interface Thumbnail {
 export function fileThumbnail(
   id: string,
   index: number,
-  large: boolean,
+  size: ThumbnailSize,
 ): Promise<Thumbnail | null> {
-  return invoke<Thumbnail | null>("file_thumbnail", { id, index, large });
+  return invoke<Thumbnail | null>("file_thumbnail", { id, index, size });
 }
 
 /** Pins or unpins an item; the backend then emits `history-changed`. */
 export function setPinned(id: string, pinned: boolean): Promise<void> {
   return invoke("set_pinned", { id, pinned });
+}
+
+/** Deletes items, pinned or not; resolves to how many. */
+export function deleteItems(ids: string[]): Promise<number> {
+  return invoke<number>("delete_items", { ids });
+}
+
+/**
+ * Brings back the last deletion, then the one before; resolves to the ids.
+ * Only until the window is hidden.
+ */
+export function undoDelete(): Promise<string[]> {
+  return invoke<string[]>("undo_delete");
+}
+
+/** Deletes everything that is not pinned, for good; resolves to how many. */
+export function clearHistory(): Promise<number> {
+  return invoke<number>("clear_history");
 }
 
 /** Why history is unavailable, or null if the database opened fine. */
@@ -87,12 +113,13 @@ export type PasteOutcome =
   | { outcome: "copiedOnly"; reason: CopiedOnlyReason };
 
 /**
- * Copies the item, hides the window and pastes it into the app that was
- * frontmost when the window opened. Rejects with a readable message (and the
- * window stays open) if the item is gone.
+ * Copies the items, hides the window and pastes them, in this order, into the
+ * app that was frontmost when the window opened; `plain` leaves out the
+ * formatting. Rejects with a readable message (and the window stays open) if
+ * an item is gone.
  */
-export function pasteItem(id: string): Promise<PasteOutcome> {
-  return invoke<PasteOutcome>("paste_item", { id });
+export function pasteItems(ids: string[], plain: boolean): Promise<PasteOutcome> {
+  return invoke<PasteOutcome>("paste_items", { ids, plain });
 }
 
 export interface AccessibilityStatus {
@@ -137,6 +164,8 @@ export interface Settings {
   /** For the backend, e.g. "CmdOrCtrl+Shift+V". */
   shortcut: string;
   launchAtLogin: boolean;
+  /** Always paste text without its formatting. */
+  plainText: boolean;
   animations: boolean;
   paused: boolean;
   copySound: SoundName;
@@ -184,17 +213,18 @@ export function openWindow(target: "preview" | "settings"): Promise<void> {
   return invoke("open_window", { target });
 }
 
+/** Makes room above the panel's cards for the large preview, or removes it. */
+export function setPreviewExpanded(expanded: boolean): Promise<void> {
+  return invoke("set_preview_expanded", { expanded });
+}
+
 export function hideWindow(): Promise<void> {
   return invoke("hide_window");
 }
 
-export function quit(): Promise<void> {
-  return invoke("quit");
-}
+export const quit = (): Promise<void> => invoke("quit");
 
-export function appName(): Promise<string> {
-  return getName();
-}
+export const appName = (): Promise<string> => getName();
 
 /** "preview" for the wide panel, "main" for the list. */
 export function windowLabel(): string {

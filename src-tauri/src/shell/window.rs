@@ -47,7 +47,7 @@ pub fn prepare<R: Runtime>(app: &AppHandle<R>) {
 
 /// Opens the preview panel on the monitor with the cursor.
 pub fn show_preview<R: Runtime>(app: &AppHandle<R>) {
-    let area = screens::with_cursor(app).map(|s| placement::preview_area(&s));
+    let area = screens::with_cursor(app).map(|s| placement::preview_area(&s, false));
     show(app, PREVIEW, LIST, area, View::History);
 }
 
@@ -135,6 +135,7 @@ fn after_hide<R: Runtime>(app: &AppHandle<R>) {
             && let Some(state) = app.try_state::<AppState>()
         {
             *lock(&state.target) = None;
+            lock(&state.deleted).clear();
         }
     }
 }
@@ -185,6 +186,20 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
 #[tauri::command(async)]
 pub fn hide_window(app: AppHandle) {
     hide(&app);
+}
+
+/// Makes room above the cards for the large preview, or takes it away.
+#[tauri::command(async)]
+pub fn set_preview_expanded(app: AppHandle, expanded: bool) -> AppResult<()> {
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Some(w) = handle.get_webview_window(PREVIEW)
+            && let Some(screen) = screens::of_window(&w)
+        {
+            screens::place(&w, placement::preview_area(&screen, expanded));
+        }
+    })?;
+    Ok(())
 }
 
 /// What the UI can ask to open.

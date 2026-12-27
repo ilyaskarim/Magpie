@@ -51,6 +51,18 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
 - **CAP-11**
   - **intent:** Short sounds confirm that a copy was recorded and that an item was pasted; the user picks each sound (Chirp, Tap, Pop or None) and the volume.
   - **success:** The copy sound plays only when a copy was actually recorded (never for private copies or while paused), the paste sound when an item was pasted, and the copy sound when Magpie could only copy; None or volume 0 is silent.
+- **CAP-12**
+  - **intent:** The user can delete items, pinned or not, with Delete or Backspace, undo that while the window is open, and clear everything that is not pinned from Settings.
+  - **success:** A deleted item is gone from the list, the search, the database file and the image folder; ⌘Z brings it back unchanged until the window hides; clearing asks first. Backspace never deletes an item while there is search text or while it is held down.
+- **CAP-13**
+  - **intent:** Shift with an arrow key selects several neighbouring items, to paste, delete or pin them together.
+  - **success:** Texts arrive as one paste, one per line and without formatting; files as one paste; a mix is pasted one after another, in list order.
+- **CAP-14**
+  - **intent:** Text can be pasted without its formatting: once with Shift+Enter, or always with a setting.
+  - **success:** Pasting a formatted item this way writes only its plain text to the clipboard.
+- **CAP-15**
+  - **intent:** Space shows the selected item large above the panel's cards, and Cmd/Ctrl+1 to 9 pastes one of the first nine items.
+  - **success:** Arrows change the large preview, Space or Esc closes it, and the cards do not move; holding Cmd/Ctrl shows the numbers.
 
 ## Constraints
 

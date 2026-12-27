@@ -320,3 +320,29 @@ ones where a reasonable person might have chosen differently:
   this off (on by default), and "Reduce motion" in the system always wins.
 - **Why:** the owner found the changing width distracting. Reopening the
   panel and searching stay instant, so nothing delays a paste.
+
+### Deleting is immediate, and undo lives in memory
+
+- **Chosen:** Delete or Backspace removes the selected items at once, pinned
+  ones too. ⌘Z brings them back until the window hides; what it needs is only
+  in memory. While there is search text those keys edit it, and ⌘⌫ deletes.
+  A held key never deletes. Clearing the history asks first and is final.
+- **Alternatives:** asking every time; a trash folder in the database.
+- **Why:** the main reason to delete is a secret copied by accident, so
+  nothing may stay on disk. SQLite and its search index overwrite deleted
+  content (`secure_delete`) and the journal is emptied after each deletion.
+  This is not a guarantee against forensic tools or backups.
+
+### Several items are joined where the clipboard allows it
+
+- **Chosen:** neighbouring texts become one plain text, one per line, and
+  files one list of files. A mix is pasted one by one, 300 ms apart, because
+  the other app reads the clipboard only when it handles the keystroke.
+  Without permission or a target app a mix is refused, not half copied.
+- **Alternatives:** always one by one, which is slower and depends on timing.
+
+### Number shortcuts and the large preview
+
+- **Chosen:** ⌘1 to ⌘9 and a large preview on Space, which grows the panel's
+  window upwards. This reverses the Perch spec, which left ⌘1 to ⌘9 out; the
+  owner approved it on 2026-12-27. The list window has no large preview.

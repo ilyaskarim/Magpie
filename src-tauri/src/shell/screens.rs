@@ -36,6 +36,11 @@ fn screen(m: &Monitor) -> Screen {
     }
 }
 
+/// The monitor a window is on.
+pub fn of_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<Screen> {
+    window.current_monitor().ok()?.as_ref().map(screen)
+}
+
 /// The monitor with the cursor.
 pub fn with_cursor<R: Runtime>(app: &AppHandle<R>) -> Option<Screen> {
     let screens: Vec<Screen> = app.available_monitors().ok()?.iter().map(screen).collect();

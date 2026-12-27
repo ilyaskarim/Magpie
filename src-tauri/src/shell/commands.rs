@@ -117,9 +117,89 @@ pub fn item_html(state: State<'_, AppState>, id: String) -> AppResult<Option<Str
     Ok(lock(store(&state)?).get_html(&id, MAX_HTML_CHARS)?)
 }
 
-/// Thumbnail sizes in logical pixels: a row or small icon, and a whole card.
-const SMALL_THUMBNAIL: u32 = 64;
-const LARGE_THUMBNAIL: u32 = 420;
+/// The start of an item's whole text, for the large preview.
+#[tauri::command(async)]
+pub fn item_text(state: State<'_, AppState>, id: String) -> AppResult<Option<String>> {
+    let text = lock(store(&state)?).get_content(&id)?.text;
+    Ok(text.map(|t| t.chars().take(MAX_HTML_CHARS).collect()))
+}
+
+/// Deletes items, pinned or not. They can be brought back with
+/// [`undo_delete`] until the windows are hidden.
+#[tauri::command(async)]
+pub fn delete_items(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> AppResult<usize> {
+    let result = delete_items_impl(&state, &ids);
+    emit_history_changed(&app);
+    result
+}
+
+fn delete_items_impl(state: &AppState, ids: &[String]) -> AppResult<usize> {
+    let deleted = lock(store(state)?).delete(ids)?;
+    let count = deleted.len();
+    if count > 0 {
+        lock(&state.deleted).push(deleted);
+    }
+    Ok(count)
+}
+
+/// Brings back what the last [`delete_items`] deleted, then the one before.
+/// Returns the ids.
+#[tauri::command(async)]
+pub fn undo_delete(app: AppHandle, state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    let result = undo_delete_impl(&state);
+    emit_history_changed(&app);
+    result
+}
+
+fn undo_delete_impl(state: &AppState) -> AppResult<Vec<String>> {
+    let mut deleted = lock(&state.deleted);
+    let Some(items) = deleted.last() else {
+        return Ok(Vec::new());
+    };
+    lock(store(state)?).restore(items)?;
+    // Only now, so that a failed undo can be tried again.
+    let items = deleted.pop().unwrap_or_default();
+    Ok(items.into_iter().map(|i| i.id).collect())
+}
+
+/// Deletes everything that is not pinned, for good.
+#[tauri::command(async)]
+pub fn clear_history(app: AppHandle, state: State<'_, AppState>) -> AppResult<usize> {
+    let result = clear_history_impl(&state);
+    emit_history_changed(&app);
+    result
+}
+
+fn clear_history_impl(state: &AppState) -> AppResult<usize> {
+    let removed = lock(store(state)?).prune(i64::MAX, 0)?;
+    lock(&state.deleted).clear();
+    Ok(removed)
+}
+
+/// What a thumbnail has to fill.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThumbnailSize {
+    Row,
+    Card,
+    /// The large preview.
+    Full,
+}
+
+impl ThumbnailSize {
+    /// In logical pixels.
+    const fn points(self) -> u32 {
+        match self {
+            Self::Row => 64,
+            Self::Card => 420,
+            Self::Full => 1000,
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,7 +216,7 @@ pub async fn file_thumbnail(
     app: AppHandle,
     id: String,
     index: usize,
-    large: bool,
+    size: ThumbnailSize,
 ) -> AppResult<Option<ThumbnailDto>> {
     // On a thread for slow work, so pasting never waits for a thumbnail.
     tauri::async_runtime::spawn_blocking(move || {
@@ -145,7 +225,7 @@ pub async fn file_thumbnail(
             &SystemThumbnailer,
             &id,
             index,
-            large,
+            size,
         )
     })
     .await?
@@ -156,19 +236,14 @@ fn file_thumbnail_impl<T: Thumbnailer>(
     thumbnailer: &T,
     id: &str,
     index: usize,
-    large: bool,
+    size: ThumbnailSize,
 ) -> AppResult<Option<ThumbnailDto>> {
     // Bound first so the store lock is released before the slow part.
     let files = lock(store(state)?).get_files(id)?;
     let Some(file) = files.get(index) else {
         return Ok(None);
     };
-    let points = if large {
-        LARGE_THUMBNAIL
-    } else {
-        SMALL_THUMBNAIL
-    };
-    let found = thumbnailer.thumbnail(Path::new(file), points)?;
+    let found = thumbnailer.thumbnail(Path::new(file), size.points())?;
     Ok(found.map(|t| ThumbnailDto {
         url: format!("data:image/png;base64,{}", STANDARD.encode(t.png)),
         is_icon: t.is_icon,
@@ -239,15 +314,17 @@ impl From<PasteOutcome> for PasteOutcomeDto {
 /// window open. Async: it waits for the target app to come to the front,
 /// which must not block the main thread.
 #[tauri::command(async)]
-pub fn paste_item(
+pub fn paste_items(
     app: AppHandle,
     state: State<'_, AppState>,
-    id: String,
+    ids: Vec<String>,
+    plain: bool,
 ) -> AppResult<PasteOutcomeDto> {
     let clipboard = SystemClipboard::new()?;
-    let result = paste_item_impl(
+    let result = paste_items_impl(
         &state,
-        &id,
+        &ids,
+        plain,
         &clipboard,
         &SystemPaster,
         now_ms(),
@@ -260,9 +337,11 @@ pub fn paste_item(
     result
 }
 
-fn paste_item_impl<C, P>(
+#[allow(clippy::too_many_arguments)]
+fn paste_items_impl<C, P>(
     state: &AppState,
-    id: &str,
+    ids: &[String],
+    plain: bool,
     clipboard: &C,
     paster: &P,
     now: i64,
@@ -275,8 +354,10 @@ where
 {
     let store = store(state)?;
     let target = lock(&state.target).clone();
+    let settings = state.settings.snapshot();
     let outcome = paste::paste(
-        id,
+        ids,
+        plain || settings.plain_text,
         target.as_ref(),
         &**store,
         clipboard,
@@ -285,7 +366,6 @@ where
         now,
         hide,
     )?;
-    let settings = state.settings.snapshot();
     sound::play(player, &settings, sound::for_paste(outcome));
     Ok(outcome.into())
 }
@@ -416,6 +496,7 @@ impl From<Settings> for SettingsDto {
 pub struct SettingsPatch {
     shortcut: Option<String>,
     launch_at_login: Option<bool>,
+    plain_text: Option<bool>,
     animations: Option<bool>,
     paused: Option<bool>,
     copy_sound: Option<SoundName>,
@@ -435,6 +516,7 @@ impl SettingsPatch {
         }
         set(&mut s.shortcut, self.shortcut);
         set(&mut s.launch_at_login, self.launch_at_login);
+        set(&mut s.plain_text, self.plain_text);
         set(&mut s.animations, self.animations);
         set(&mut s.paused, self.paused);
         set(&mut s.copy_sound, self.copy_sound);
@@ -555,11 +637,34 @@ mod tests {
     }
 
     #[test]
+    fn delete_can_be_undone_once_and_clearing_cannot() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, id) = sqlite_state(&dir);
+        let count = || search_impl(&state, None, false, 10).unwrap().len();
+        assert_eq!(
+            delete_items_impl(&state, std::slice::from_ref(&id)).unwrap(),
+            1
+        );
+        assert_eq!(count(), 1);
+        undo_delete_impl(&state).unwrap();
+        undo_delete_impl(&state).unwrap();
+        assert_eq!(count(), 2);
+
+        set_pinned_impl(&state, &id, true).unwrap();
+        delete_items_impl(&state, &["unknown".into()]).unwrap();
+        assert_eq!(clear_history_impl(&state).unwrap(), 1);
+        undo_delete_impl(&state).unwrap();
+        let left = search_impl(&state, None, false, 10).unwrap();
+        assert_eq!(left.len(), 1, "pinned items stay");
+        assert_eq!(left[0].id, id);
+    }
+
+    #[test]
     fn thumbnail_is_made_only_for_a_copied_file() {
         struct Fake;
         impl Thumbnailer for Fake {
             fn thumbnail(&self, file: &Path, points: u32) -> CoreResult<Option<Thumbnail>> {
-                assert_eq!((file, points), (Path::new("/b.mov"), LARGE_THUMBNAIL));
+                assert_eq!((file, points), (Path::new("/b.mov"), 420));
                 Ok(Some(Thumbnail {
                     png: b"png".to_vec(),
                     is_icon: false,
@@ -575,15 +680,15 @@ mod tests {
         let capture = NewCapture::from_clipboard(content, None, 3).unwrap();
         let id = lock(store(&state).unwrap()).record(&capture).unwrap().id;
 
-        let found = file_thumbnail_impl(&state, &Fake, &id, 1, true).unwrap();
+        let found = file_thumbnail_impl(&state, &Fake, &id, 1, ThumbnailSize::Card).unwrap();
         let json = serde_json::to_value(found).unwrap();
         assert_eq!(json["url"], "data:image/png;base64,cG5n");
         assert_eq!(json["isIcon"], false);
         for (id, index) in [(&id, 2), (&text, 0)] {
-            let none = file_thumbnail_impl(&state, &Fake, id, index, true).unwrap();
+            let none = file_thumbnail_impl(&state, &Fake, id, index, ThumbnailSize::Card).unwrap();
             assert!(none.is_none());
         }
-        assert!(file_thumbnail_impl(&state, &Fake, "gone", 0, true).is_err());
+        assert!(file_thumbnail_impl(&state, &Fake, "gone", 0, ThumbnailSize::Card).is_err());
     }
 
     #[test]
@@ -678,7 +783,17 @@ mod tests {
         let clip = FakeClipboard::default();
         let paster = FakePaster::granted();
         let player = FakePlayer::default();
-        let out = paste_item_impl(&state, &id, &clip, &paster, 50, &|| {}, &player).unwrap();
+        let out = paste_items_impl(
+            &state,
+            std::slice::from_ref(&id),
+            false,
+            &clip,
+            &paster,
+            50,
+            &|| {},
+            &player,
+        )
+        .unwrap();
         assert_eq!(out, PasteOutcomeDto::Pasted);
         assert_eq!(*paster.activated.borrow(), [7]);
         assert_eq!(clip.written_texts(), ["hello"]);
@@ -707,9 +822,10 @@ mod tests {
         };
         let hidden = std::cell::Cell::new(0);
         let player = FakePlayer::default();
-        let out = paste_item_impl(
+        let out = paste_items_impl(
             &state,
-            &id,
+            std::slice::from_ref(&id),
+            false,
             &clip,
             &paster,
             50,
@@ -751,9 +867,10 @@ mod tests {
     fn paste_item_without_permission_is_copied_only() {
         let dir = tempfile::tempdir().unwrap();
         let (state, id) = sqlite_state(&dir);
-        let out = paste_item_impl(
+        let out = paste_items_impl(
             &state,
-            &id,
+            std::slice::from_ref(&id),
+            false,
             &FakeClipboard::default(),
             &FakePaster::default(),
             50,
@@ -781,9 +898,10 @@ mod tests {
         let (state, _) = sqlite_state(&dir);
         let hidden = std::cell::Cell::new(false);
         let player = FakePlayer::default();
-        let err = paste_item_impl(
+        let err = paste_items_impl(
             &state,
-            "gone",
+            &["gone".into()],
+            false,
             &FakeClipboard::default(),
             &FakePaster::granted(),
             50,

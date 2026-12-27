@@ -15,6 +15,8 @@ pub struct Settings {
     /// Opens the preview panel, e.g. `CmdOrCtrl+Shift+V`.
     pub shortcut: String,
     pub launch_at_login: bool,
+    /// Always paste text without its formatting.
+    pub plain_text: bool,
     /// Movement when switching items and views.
     pub animations: bool,
     pub paused: bool,
@@ -34,6 +36,7 @@ impl Default for Settings {
         Self {
             shortcut: DEFAULT_SHORTCUT.into(),
             launch_at_login: false,
+            plain_text: false,
             animations: true,
             paused: false,
             copy_sound: SoundName::Chirp,
@@ -116,7 +119,7 @@ mod tests {
             (SoundName::Chirp, SoundName::Chirp)
         );
         assert!(!s.paused && !s.launch_at_login && s.ignored_apps.is_empty());
-        assert!(s.animations);
+        assert!(s.animations && !s.plain_text);
     }
 
     #[test]

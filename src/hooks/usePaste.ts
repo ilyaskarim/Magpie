@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   accessibilityStatus,
-  pasteItem,
+  pasteItems,
   returnToPreviousApp,
   type AccessibilityStatus,
 } from "../api";
@@ -46,7 +46,7 @@ export function usePaste(onActionError: (message: string | null) => void) {
   }, []);
 
   const paste = useCallback(
-    async (id: string) => {
+    async (ids: string[], plain = false) => {
       if (pasting.current) return;
       pasting.current = true;
       cancelReturn();
@@ -55,7 +55,7 @@ export function usePaste(onActionError: (message: string | null) => void) {
       const text = `Copied. Press ${commandKey("V")} to paste.`;
       const blocked = `Copied, but macOS blocked the paste. Press esc, then ${commandKey("V")}.`;
       try {
-        const out = await pasteItem(id);
+        const out = await pasteItems(ids, plain);
         if (out.outcome !== "copiedOnly") return;
         if (out.reason === "notTrusted" && perm?.applies) {
           // Stays until the user acts: it is easy to miss and can be fixed.
@@ -69,7 +69,8 @@ export function usePaste(onActionError: (message: string | null) => void) {
           }, NOTICE_MS);
         } else {
           // The window was hidden before the paste failed.
-          pendingNotice.current = { text, offerPermission: false };
+          const several = "Could not finish pasting the selected items.";
+          pendingNotice.current = { text: ids.length > 1 ? several : text, offerPermission: false };
         }
       } catch (err) {
         // The item is gone or the clipboard failed; the window stays open.

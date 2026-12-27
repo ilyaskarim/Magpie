@@ -41,6 +41,8 @@ pub struct Screen {
 
 /// The preview panel, in logical pixels.
 const PREVIEW: (f64, f64) = (1240.0, 196.0);
+/// Added on top of the panel for the large preview.
+const LARGE_PREVIEW: f64 = 440.0;
 /// Between the panel and the bottom of the work area.
 const PREVIEW_BOTTOM_GAP: f64 = 24.0;
 /// Both side gaps together, on monitors too narrow for the whole panel.
@@ -57,11 +59,16 @@ pub fn screen_at(screens: &[Screen], point: (f64, f64)) -> Option<Screen> {
         .copied()
 }
 
-/// Bottom centre of the work area.
-pub fn preview_area(screen: &Screen) -> Area {
+/// Bottom centre of the work area. `expanded` adds the large preview on top,
+/// as far as the screen has room; the bottom edge stays.
+pub fn preview_area(screen: &Screen, expanded: bool) -> Area {
     let (work, unit) = (screen.work, screen.unit);
     let width = (PREVIEW.0 * unit).min(work.width - PREVIEW_SIDE_GAPS * unit);
-    let height = PREVIEW.1 * unit;
+    let height = if expanded {
+        ((PREVIEW.1 + LARGE_PREVIEW) * unit).min(work.height - 2.0 * PREVIEW_BOTTOM_GAP * unit)
+    } else {
+        PREVIEW.1 * unit
+    };
     Area {
         x: work.x + (work.width - width) / 2.0,
         y: work.y + work.height - PREVIEW_BOTTOM_GAP * unit - height,
@@ -129,8 +136,11 @@ mod tests {
 
     #[test]
     fn preview_sits_bottom_centre() {
-        assert_eq!(preview_area(&MAC), area(100.0, 680.0, 1240.0, 196.0));
-        let p = preview_area(&WINDOWS);
+        assert_eq!(preview_area(&MAC, false), area(100.0, 680.0, 1240.0, 196.0));
+        let large = preview_area(&MAC, true);
+        assert_eq!(large.y + large.height, 680.0 + 196.0, "same bottom edge");
+        assert!(large.height > 196.0 && large.y >= MAC.work.y);
+        let p = preview_area(&WINDOWS, false);
         assert_eq!((p.width, p.height), (1860.0, 294.0));
         assert_eq!(p.x, 1920.0 + 350.0);
         assert_eq!(p.y + p.height, 1368.0 - 36.0);
@@ -143,7 +153,7 @@ mod tests {
             work: area(0.0, 0.0, 1024.0, 768.0),
             unit: 1.0,
         };
-        let p = preview_area(&narrow);
+        let p = preview_area(&narrow, false);
         assert_eq!((p.x, p.width), (16.0, 992.0));
     }
 

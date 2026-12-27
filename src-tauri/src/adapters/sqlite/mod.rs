@@ -14,7 +14,8 @@ use crate::domain::error::CoreResult;
 use crate::domain::item::label;
 use crate::domain::search::fts_query;
 use crate::domain::{
-    CoreError, ImageData, ImageRef, ItemContent, ItemKind, ItemSummary, NewCapture, Recorded,
+    CoreError, DeletedItem, ImageData, ImageRef, ItemContent, ItemKind, ItemSummary, NewCapture,
+    Recorded,
 };
 use crate::ports::Store;
 use images::ImageFiles;
@@ -47,7 +48,18 @@ impl SqliteStore {
             .map_err(db_err)?;
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(db_err)?;
+        // Deleted content is overwritten, not just marked as free: it may be
+        // a password. Returns the resulting setting as a row.
+        let _secure: i64 = conn
+            .query_row("PRAGMA secure_delete = ON", [], |r| r.get(0))
+            .map_err(db_err)?;
         migrations::migrate(&mut conn)?;
+        // The same for the search index, which has a setting of its own.
+        conn.execute(
+            "INSERT INTO items_fts (items_fts, rank) VALUES ('secure-delete', 1)",
+            [],
+        )
+        .map_err(db_err)?;
         let images = ImageFiles::open(path.parent().unwrap_or(Path::new("")))?;
         Ok(Self { conn, images })
     }
@@ -90,6 +102,17 @@ impl SqliteStore {
         };
         self.images.write(&path, &image.png)?;
         Ok((Some(path), is_new))
+    }
+
+    /// Empties the journal, which still holds what was just deleted. A
+    /// failure is logged only: the next deletion or clean exit does it.
+    fn empty_journal(&self) {
+        let result = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        if let Err(e) = result {
+            eprintln!("could not empty the database journal: {e}");
+        }
     }
 
     #[cfg(test)]
@@ -306,7 +329,114 @@ impl Store for SqliteStore {
         for path in removed.iter().flatten() {
             self.images.delete(path);
         }
+        if !removed.is_empty() {
+            self.empty_journal();
+        }
         Ok(removed.len())
+    }
+
+    fn delete(&mut self, ids: &[String]) -> CoreResult<Vec<DeletedItem>> {
+        let mut deleted = Vec::new();
+        let mut image_paths = Vec::new();
+        let tx = self.conn.transaction().map_err(db_err)?;
+        for id in ids {
+            let row = tx
+                .query_row(
+                    "DELETE FROM items WHERE id = ?1
+                     RETURNING kind, content_hash, plain_text, html, file_paths, source_app,
+                               created_at, last_copied_at, pinned,
+                               image_path, image_width, image_height",
+                    [id],
+                    |r| {
+                        let item = DeletedItem {
+                            id: id.clone(),
+                            kind: ItemKind::Text,
+                            content_hash: r.get(1)?,
+                            content: ItemContent {
+                                text: r.get(2)?,
+                                html: r.get(3)?,
+                                ..ItemContent::default()
+                            },
+                            source_app: r.get(5)?,
+                            created_at: r.get(6)?,
+                            last_copied_at: r.get(7)?,
+                            pinned: r.get(8)?,
+                        };
+                        let kind: String = r.get(0)?;
+                        let files: Option<String> = r.get(4)?;
+                        Ok((item, kind, files, read_image_ref(r, 9)?))
+                    },
+                )
+                .optional()
+                .map_err(db_err)?;
+            let Some((mut item, kind, files, image)) = row else {
+                continue;
+            };
+            item.kind = parse_kind(&kind)?;
+            item.content.files = parse_files(files)?;
+            if let Some(image) = image {
+                item.content.image = self.images.read(&image.path)?.map(|png| ImageData {
+                    png,
+                    width: image.width,
+                    height: image.height,
+                });
+                image_paths.push(image.path);
+            }
+            deleted.push(item);
+        }
+        tx.commit().map_err(db_err)?;
+        // Only after the commit (AD-5): a rollback must not lose files.
+        for path in &image_paths {
+            self.images.delete(path);
+        }
+        if !deleted.is_empty() {
+            self.empty_journal();
+        }
+        Ok(deleted)
+    }
+
+    fn restore(&mut self, items: &[DeletedItem]) -> CoreResult<()> {
+        for item in items {
+            let files = (!item.content.files.is_empty())
+                .then(|| serde_json::to_string(&item.content.files))
+                .transpose()
+                .map_err(|e| CoreError::Storage(e.to_string()))?;
+            let image = item.content.image.as_ref();
+            let path = image.map(|_| ImageFiles::relative_path(&item.id));
+            if let (Some(image), Some(path)) = (image, &path) {
+                self.images.write(path, &image.png)?;
+            }
+            let result = self.conn.execute(
+                "INSERT INTO items
+                    (id, kind, content_hash, plain_text, html, image_path, image_width,
+                     image_height, file_paths, source_app, created_at, last_copied_at, pinned)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                 ON CONFLICT DO NOTHING",
+                params![
+                    item.id,
+                    item.kind.as_str(),
+                    item.content_hash,
+                    item.content.text,
+                    item.content.html,
+                    path,
+                    image.map(|i| i.width),
+                    image.map(|i| i.height),
+                    files,
+                    item.source_app,
+                    item.created_at,
+                    item.last_copied_at,
+                    item.pinned
+                ],
+            );
+            // Not inserted: nothing refers to the file just written.
+            if !matches!(result, Ok(1))
+                && let Some(path) = &path
+            {
+                self.images.delete(path);
+            }
+            result.map_err(db_err)?;
+        }
+        Ok(())
     }
 
     fn load_settings(&self) -> CoreResult<Option<String>> {
@@ -358,8 +488,7 @@ impl SummaryRow {
 
     fn into_summary(self) -> CoreResult<ItemSummary> {
         let mut item = self.item;
-        item.kind = ItemKind::parse(&self.kind)
-            .ok_or_else(|| CoreError::Storage(format!("unknown item kind {:?}", self.kind)))?;
+        item.kind = parse_kind(&self.kind)?;
         item.files = parse_files(self.files)?;
         item.preview = label(
             item.kind,
@@ -372,6 +501,10 @@ impl SummaryRow {
 }
 
 /// Reads `image_path, image_width, image_height` starting at column `first`.
+fn parse_kind(kind: &str) -> CoreResult<ItemKind> {
+    ItemKind::parse(kind).ok_or_else(|| CoreError::Storage(format!("unknown item kind {kind:?}")))
+}
+
 fn read_image_ref(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Option<ImageRef>> {
     let Some(path) = r.get(first)? else {
         return Ok(None);

@@ -209,3 +209,60 @@ fn v1_database_migrates_and_keeps_every_item() {
     assert_eq!(s.search(Some("fir"), false, 10).unwrap().len(), 1);
     assert_eq!(s.load_settings().unwrap(), None, "defaults apply");
 }
+
+#[test]
+fn deleted_items_come_back_as_they_were() {
+    let (dir, mut s) = temp_store();
+    let picture = s.record(&image(1, 5)).unwrap().id;
+    let words = s.record(&text("findable words", 6)).unwrap().id;
+    s.set_pinned(&picture, true).unwrap();
+    let before = s.list_recent(10).unwrap();
+
+    let deleted = s
+        .delete(&[picture.clone(), "unknown".into(), words])
+        .unwrap();
+    assert_eq!(deleted.len(), 2);
+    assert!(s.list_recent(10).unwrap().is_empty(), "also the pinned one");
+    assert!(s.search(Some("findable"), false, 10).unwrap().is_empty());
+    assert_eq!(image_files(&dir), 0);
+
+    s.restore(&deleted).unwrap();
+    assert_eq!(s.list_recent(10).unwrap(), before);
+    assert_eq!(s.search(Some("findable"), false, 10).unwrap().len(), 1);
+    let content = s.get_content(&picture).unwrap();
+    assert_eq!(content.image.unwrap().png, vec![1; 8]);
+}
+
+#[test]
+fn restoring_leaves_a_newer_copy_alone() {
+    let (dir, mut s) = temp_store();
+    let old = s.record(&image(1, 5)).unwrap().id;
+    let deleted = s.delete(&[old]).unwrap();
+    let new = s.record(&image(1, 9)).unwrap().id;
+    s.restore(&deleted).unwrap();
+    let items = s.list_recent(10).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, new);
+    assert_eq!(image_files(&dir), 1);
+}
+
+#[test]
+fn deleted_text_is_gone_from_the_disk() {
+    let (dir, mut s) = temp_store();
+    let secret = "hunter2correcthorse";
+    let id = s.record(&text(secret, 1)).unwrap().id;
+    s.record(&text("something else", 2)).unwrap();
+    let on_disk = || {
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_file())
+            .any(|p| {
+                let bytes = std::fs::read(p).unwrap();
+                bytes.windows(secret.len()).any(|w| w == secret.as_bytes())
+            })
+    };
+    assert!(on_disk());
+    s.delete(&[id]).unwrap();
+    assert!(!on_disk());
+}

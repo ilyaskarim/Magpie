@@ -1,4 +1,5 @@
 import type { ItemSummary } from "../api";
+import { commandKey } from "../platform";
 import { relativeTime } from "../time";
 import { FileThumbnail } from "./FileThumbnail";
 import { Highlight } from "./Highlight";
@@ -19,7 +20,7 @@ function CardContent({ item, query }: { item: ItemSummary; query: string }) {
       if (item.fileCount === 1) {
         return (
           <div className="card-file">
-            <FileThumbnail itemId={item.id} index={0} large fallback={<LineIcon name="file" size={28} />} />
+            <FileThumbnail itemId={item.id} index={0} size="card" fallback={<LineIcon name="file" size={28} />} />
             <span>{item.fileNames[0]}</span>
           </div>
         );
@@ -56,7 +57,7 @@ function CardContent({ item, query }: { item: ItemSummary; query: string }) {
 }
 
 /** One item in the preview panel. */
-export function PreviewCard({ item, selected, query, now, onPaste, onPin }: ItemProps) {
+export function PreviewCard({ item, selected, showActions, number, query, now, onPaste, onPin }: ItemProps) {
   return (
     <div
       id={optionId(item.id)}
@@ -74,8 +75,9 @@ export function PreviewCard({ item, selected, query, now, onPaste, onPin }: Item
           {item.sourceApp && <b>{item.sourceApp}</b>}
           <span>{relativeTime(item.lastCopiedAt, now)}</span>
         </span>
+        {number && <kbd className="number">{commandKey(String(number))}</kbd>}
         {item.pinned && <PinIcon label="Pinned" />}
-        {selected && <ItemActions pinned={item.pinned} onPaste={onPaste} onPin={onPin} />}
+        {showActions && <ItemActions pinned={item.pinned} onPaste={onPaste} onPin={onPin} />}
       </div>
     </div>
   );

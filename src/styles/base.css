@@ -82,6 +82,7 @@ input { user-select: text; -webkit-user-select: text; }
   white-space: nowrap;
 }
 .pill.primary { border: 0; background: var(--accent); color: var(--on-accent); }
+.pill.danger { border-color: var(--danger); color: var(--danger); }
 .pill.small { height: 28px; font-size: 13px; }
 /* Movement, only with the setting on and unless the system asks for less. */
 @media (prefers-reduced-motion: no-preference) {
@@ -154,3 +155,6 @@ input { user-select: text; -webkit-user-select: text; }
 .empty p { color: var(--muted); }
 .fatal h2 { color: var(--danger); }
 .empty .fatal-detail { font-size: 12px; }
+
+/* ⌘1 to ⌘9, while ⌘ is held. */
+.number { flex: none; padding: 1px 6px; border-radius: 6px; background: var(--fg); color: var(--bg); font: inherit; font-size: 12px; font-weight: 600; line-height: 18px; }

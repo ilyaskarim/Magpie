@@ -1,5 +1,5 @@
 use crate::domain::error::CoreResult;
-use crate::domain::{ItemContent, ItemSummary, NewCapture, Recorded};
+use crate::domain::{DeletedItem, ItemContent, ItemSummary, NewCapture, Recorded};
 
 /// Persistent clipboard history.
 pub trait Store {
@@ -56,6 +56,14 @@ pub trait Store {
     ///
     /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
     fn touch(&mut self, id: &str, at: i64) -> CoreResult<()>;
+
+    /// Deletes items and their image files, whether pinned or not, and
+    /// returns them for [`Store::restore`]. Unknown ids are skipped.
+    fn delete(&mut self, ids: &[String]) -> CoreResult<Vec<DeletedItem>>;
+
+    /// Puts deleted items back as they were. One that was copied again in
+    /// the meantime is left alone.
+    fn restore(&mut self, items: &[DeletedItem]) -> CoreResult<()>;
 
     /// Removes unpinned items last copied before `cutoff`, and the oldest
     /// unpinned ones beyond the newest `max_items`, with their image files
@@ -191,6 +199,14 @@ pub mod fakes {
 
         fn get_files(&self, id: &str) -> CoreResult<Vec<String>> {
             Ok(self.get_content(id)?.files)
+        }
+
+        fn delete(&mut self, _ids: &[String]) -> CoreResult<Vec<DeletedItem>> {
+            unimplemented!("tested against SQLite")
+        }
+
+        fn restore(&mut self, _items: &[DeletedItem]) -> CoreResult<()> {
+            unimplemented!("tested against SQLite")
         }
 
         fn prune(&mut self, cutoff: i64, max_items: usize) -> CoreResult<usize> {

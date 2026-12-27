@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use super::tray::ClickAction;
 use crate::adapters::sqlite::SqliteStore;
-use crate::domain::TargetApp;
+use crate::domain::{DeletedItem, TargetApp};
 use crate::services::paste::OwnWrites;
 use crate::services::settings::SettingsService;
 
@@ -35,6 +35,9 @@ pub struct AppState {
     pub target: Mutex<Option<TargetApp>>,
     /// Where history lives (AD-16). `None` if there is no data directory.
     pub data_root: Option<PathBuf>,
+    /// What Undo brings back, one entry per deletion; forgotten once the
+    /// windows are hidden.
+    pub deleted: Mutex<Vec<Vec<DeletedItem>>>,
     /// The last time a window hid because it lost focus.
     pub last_blur: Mutex<Option<Blur>>,
     /// What the tray click in progress will do.
@@ -56,6 +59,7 @@ impl AppState {
             own_writes,
             target: Mutex::new(None),
             data_root,
+            deleted: Mutex::default(),
             last_blur: Mutex::new(None),
             tray_press: Mutex::new(None),
             recording_shortcut: Mutex::new(false),

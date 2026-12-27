@@ -49,9 +49,19 @@ in the menu bar (macOS) or the system tray (Windows).
 - **Paste an item:** click it, or select it with the arrow keys and press
   <kbd>Enter</kbd>. Type to search, <kbd>Tab</kbd> switches between all and
   pinned items, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> pins.
+  <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>9</kbd> pastes one of
+  the first nine at once. Add <kbd>Shift</kbd> to leave out the formatting.
+- **Select several:** hold <kbd>Shift</kbd> with the arrow keys, then paste,
+  delete or pin them together.
+- **Delete:** <kbd>Delete</kbd> or <kbd>Backspace</kbd>; while there is search
+  text, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Backspace</kbd>.
+  <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it until the window
+  closes. "Clear history" is in the settings.
+- **Look closer:** <kbd>Space</kbd> in the panel shows the selected item large
+  (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Y</kbd> while searching).
 - **Dismiss a window:** <kbd>Esc</kbd>, or click anywhere else.
 
-The shortcut, sounds, animations, limits, ignored apps and launch at login are in the
+The shortcut, plain text, sounds, animations, limits, ignored apps and launch at login are in the
 Settings tab of the list. Ignoring apps does not work on Windows yet: Magpie
 cannot tell there which app a copy came from.
 

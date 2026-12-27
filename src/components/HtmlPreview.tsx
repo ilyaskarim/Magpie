@@ -23,8 +23,9 @@ const HIDDEN = new Set([
 /** Elements that may not contain text, not even white space, in React. */
 const NO_TEXT = new Set(["table", "tbody", "thead", "tr"]);
 
-const MAX_CHARS = 1_000;
-const MAX_NODES = 300;
+/** For a card, and for the large preview. */
+const CARD = { chars: 1_000, nodes: 300 };
+const FULL = { chars: 50_000, nodes: 10_000 };
 const MAX_DEPTH = 20;
 
 /**
@@ -32,11 +33,10 @@ const MAX_DEPTH = 20;
  * an attribute, so no scripts, styles, links or remote images survive. Null
  * if there is no text to see.
  */
-function rebuild(html: string): ReactNode[] | null {
+function rebuild(html: string, limits: typeof CARD): ReactNode[] | null {
   // A parsed document is inert: nothing in it runs or loads.
   const body = new DOMParser().parseFromString(html, "text/html").body;
-  let chars = MAX_CHARS;
-  let nodes = MAX_NODES;
+  let { chars, nodes } = limits;
   let blank = true;
 
   const convert = (parent: Node, depth: number, within: string): ReactNode[] => {
@@ -69,12 +69,19 @@ function rebuild(html: string): ReactNode[] | null {
   return blank ? null : content;
 }
 
+interface Props {
+  id: string;
+  label: string;
+  /** As much of it as is loaded, not just the start. */
+  full?: boolean;
+}
+
 /** The formatted look of an HTML item; its plain label until that is loaded. */
-export function HtmlPreview({ id, label }: { id: string; label: string }) {
+export function HtmlPreview({ id, label, full = false }: Props) {
   // An item's HTML never changes, so it is loaded once.
   const { ref, value: html } = useWhenVisible(id, () => itemHtml(id));
 
-  const content = useMemo(() => (html ? rebuild(html) : null), [html]);
+  const content = useMemo(() => (html ? rebuild(html, full ? FULL : CARD) : null), [html, full]);
   return (
     <div ref={ref} className="html-preview">
       {content ?? label}

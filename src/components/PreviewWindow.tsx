@@ -1,70 +1,28 @@
 import { useEffect, useRef } from "react";
 import { useAppName } from "../appName";
-import { useMagpie, type Magpie } from "../hooks/useMagpie";
+import { useLargePreview } from "../hooks/useLargePreview";
+import { useMagpie } from "../hooks/useMagpie";
+import { useNumbersShown } from "../hooks/useNumbersShown";
 import { useViewSwitch } from "../hooks/useViewSwitch";
 import { moves } from "../motion";
-import { commandKey } from "../platform";
 import { BirdMenu } from "./BirdMenu";
 import { EmptyState } from "./EmptyState";
-import { LISTBOX_ID } from "./items";
+import { itemProps, LISTBOX_ID, optionId } from "./items";
+import { LargePreview } from "./LargePreview";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { PreviewCard } from "./PreviewCard";
+import { PreviewStatus } from "./PreviewStatus";
 import { SearchBox } from "./SearchBox";
 
 /** The strip's side padding. */
 const EDGE = 16;
 
-/** The right end of the top bar: a problem, a notice, or the keys. */
-function Status({ magpie }: { magpie: Magpie }) {
-  const { paste, paused, error } = magpie;
-  if (!error && !paused && !paste.notice) {
-    return (
-      <span className="keys">
-        <span>← → Move</span>
-        <span>↵ Paste</span>
-        <span>{commandKey("P")} Pin</span>
-        <span>⇥ All or pinned</span>
-        <span>esc Close</span>
-      </span>
-    );
-  }
-  return (
-    <>
-      {error && (
-        <span className="status-error" role="alert" title={error}>
-          {error}
-        </span>
-      )}
-      {paused && (
-        <>
-          <span className="status" role="status">
-            Capture is paused
-          </span>
-          <button type="button" className="pill small" onClick={magpie.togglePaused}>
-            Resume
-          </button>
-        </>
-      )}
-      {paste.notice && (
-        <>
-          <span className="status" role="status">
-            {paste.notice.text}
-          </span>
-          {paste.notice.offerPermission && (
-            <button type="button" className="link" onClick={paste.explainPermission}>
-              Fix…
-            </button>
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
 /** The wide panel the shortcut opens at the bottom of the screen. */
 export function PreviewWindow() {
   const name = useAppName();
-  const magpie = useMagpie(true);
+  const largePreview = useLargePreview();
+  const magpie = useMagpie(true, undefined, largePreview);
+  const numbersShown = useNumbersShown();
   const { history, paste, fatal } = magpie;
   const stripRef = useRef<HTMLDivElement>(null);
   const cardsRef = useViewSwitch(history);
@@ -75,7 +33,7 @@ export function PreviewWindow() {
   const { items, selectedId, resets } = history;
   useEffect(() => {
     const strip = stripRef.current;
-    const card = strip?.querySelector<HTMLElement>("[aria-selected=true]");
+    const card = selectedId && document.getElementById(optionId(selectedId));
     if (!strip || !card) return;
     const before = card.previousElementSibling as HTMLElement | null;
     const left = before
@@ -87,9 +45,13 @@ export function PreviewWindow() {
     strip.scrollTo({ left: Math.max(0, left), behavior: glide ? "smooth" : "instant" });
   }, [selectedId, resets]);
 
+  const current = items.find((i) => i.id === selectedId);
   return (
-    <main className="preview-window">
+    <main className={largePreview.open ? "preview-window expanded" : "preview-window"}>
       <h1 className="visually-hidden">{name} preview</h1>
+      {largePreview.open && current && (
+        <LargePreview key={current.id} item={current} now={history.now} />
+      )}
       <header className="preview-bar">
         <BirdMenu magpie={magpie} />
         <SearchBox magpie={magpie} />
@@ -107,7 +69,7 @@ export function PreviewWindow() {
           </button>
         ))}
         <span className="spacer" />
-        <Status magpie={magpie} />
+        <PreviewStatus magpie={magpie} />
       </header>
       <div
         className="strip"
@@ -135,20 +97,10 @@ export function PreviewWindow() {
             role="listbox"
             aria-label="Clipboard history"
             aria-orientation="horizontal"
+            aria-multiselectable="true"
           >
-            {items.map((item) => (
-              <PreviewCard
-                key={item.id}
-                item={item}
-                selected={item.id === selectedId}
-                query={history.query}
-                now={history.now}
-                onPaste={() => {
-                  history.select(item.id);
-                  void paste.paste(item.id);
-                }}
-                onPin={() => void history.togglePin(item.id)}
-              />
+            {items.map((item, index) => (
+              <PreviewCard key={item.id} {...itemProps(magpie, item, index, numbersShown)} />
             ))}
           </div>
         )}

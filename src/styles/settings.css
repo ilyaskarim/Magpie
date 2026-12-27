@@ -74,3 +74,4 @@
 .ignored-app button { padding: 5px 0; border: 0; background: transparent; color: var(--muted); font-size: 13px; }
 .add-app { display: flex; gap: 8px; margin-top: 4px; }
 .add-app input { flex: 1; min-width: 0; }
+.confirm { display: flex; gap: 8px; }

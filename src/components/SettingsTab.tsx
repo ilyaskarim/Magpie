@@ -1,5 +1,6 @@
 import type { SettingsView } from "../api";
 import { useSave } from "../hooks/useSettings";
+import { ClearHistory } from "./ClearHistory";
 import { IgnoredApps } from "./IgnoredApps";
 import { LimitSettings } from "./LimitSettings";
 import { ErrorRow, Row, Switch } from "./settingsControls";
@@ -30,6 +31,13 @@ export function SettingsTab({ settings }: { settings: SettingsView | null }) {
                 onChange={(capture) => void save({ paused: !capture })}
               />
             </Row>
+            <Row label="Always paste as plain text">
+              <Switch
+                label="Always paste as plain text"
+                on={settings.plainText}
+                onChange={(plainText) => void save({ plainText })}
+              />
+            </Row>
             <Row label="Animations">
               <Switch
                 label="Animations"
@@ -41,6 +49,7 @@ export function SettingsTab({ settings }: { settings: SettingsView | null }) {
           </section>
           <SoundSettings settings={settings} />
           <LimitSettings settings={settings} />
+          <ClearHistory />
           <IgnoredApps apps={settings.ignoredApps} />
         </div>
       )}

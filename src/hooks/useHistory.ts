@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onHistoryChanged, search, setPinned, type ItemSummary } from "../api";
 
 export type View = "all" | "pinned";
+
+/** What a key acts on, once the current filter's items are there. */
+export interface Settled {
+  items: ItemSummary[];
+  selectedIds: string[];
+}
+
+const NO_ITEMS: ItemSummary[] = [];
 
 /** The filtered item list and its selection, refetched whenever Rust says so. */
 export function useHistory(onActionError: (message: string | null) => void) {
@@ -12,6 +20,10 @@ export function useHistory(onActionError: (message: string | null) => void) {
   // Selection is kept by id, not index, so a new capture landing at the top
   // does not move it (AD-17).
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Several items picked with shift: ids, so that a new capture cannot slip
+  // in between. `anchor` is where picking started.
+  const [picked, setPicked] = useState<string[]>([]);
+  const anchor = useRef<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   // Only the latest refresh may apply its result; older ones can resolve
@@ -25,28 +37,34 @@ export function useHistory(onActionError: (message: string | null) => void) {
   // whichever response wins applies it.
   const pendingReset = useRef(false);
   const pinning = useRef(false);
-  // The selection as last fetched, which may not be on screen yet.
-  const selectedRef = useRef<string | null>(null);
-  selectedRef.current = selectedId;
+  /** Everything selected, in list order; `selectedId` is one of them. */
+  const selectedIds = useMemo(() => {
+    const ids = picked.filter((id) => items?.some((i) => i.id === id));
+    if (selectedId && ids.includes(selectedId)) return ids;
+    return selectedId ? [selectedId] : [];
+  }, [picked, selectedId, items]);
+  // The list as last fetched, which may not be on screen yet.
+  const settledRef = useRef<Settled>({ items: NO_ITEMS, selectedIds: [] });
+  settledRef.current = { items: items ?? NO_ITEMS, selectedIds };
   // An Enter waiting for a new filter's result.
-  const waiting = useRef<((id: string | null) => void) | null>(null);
+  const waiting = useRef<((now: Settled | null) => void) | null>(null);
   // Counts the times the selection was reset; the selected item is then
   // scrolled into view, even if it is the same one.
   const [resets, setResets] = useState(0);
 
-  const answerEnter = useCallback((id: string | null) => {
-    waiting.current?.(id);
+  const answerEnter = useCallback((settled: Settled | null) => {
+    waiting.current?.(settled);
     waiting.current = null;
   }, []);
   /** Drops an Enter that is still waiting. */
   const cancelEnter = useCallback(() => answerEnter(null), [answerEnter]);
 
   /**
-   * The item Enter pastes: the selected one or, while a new filter is being
-   * applied, its first result. Null for none, or if the filter changes again.
+   * The items and selection a paste acts on; while a new filter is being
+   * applied, its results. Null if the filter changes again.
    */
-  const enterTarget = useCallback((): Promise<string | null> => {
-    if (!pendingReset.current) return Promise.resolve(selectedRef.current);
+  const settled = useCallback((): Promise<Settled | null> => {
+    if (!pendingReset.current) return Promise.resolve(settledRef.current);
     cancelEnter();
     return new Promise((resolve) => {
       waiting.current = resolve;
@@ -64,9 +82,10 @@ export function useHistory(onActionError: (message: string | null) => void) {
       pendingReset.current = false;
       setItems(list);
       if (reset) {
-        selectedRef.current = list[0]?.id ?? null;
+        settledRef.current = { items: list, selectedIds: list.slice(0, 1).map((i) => i.id) };
+        setPicked([]);
         setResets((n) => n + 1);
-        answerEnter(selectedRef.current);
+        answerEnter(settledRef.current);
       }
       setNow(Date.now());
       setSelectedId((prev) =>
@@ -82,7 +101,7 @@ export function useHistory(onActionError: (message: string | null) => void) {
       // Enter cannot paste a stale item.
       setItems([]);
       setSelectedId(null);
-      selectedRef.current = null;
+      settledRef.current = { items: NO_ITEMS, selectedIds: [] };
       answerEnter(null);
       setError(String(err));
     }
@@ -114,15 +133,17 @@ export function useHistory(onActionError: (message: string | null) => void) {
     [showView],
   );
 
+  /** Pins the items or, if all of them are pinned, unpins them. */
   const togglePin = useCallback(
-    async (id: string) => {
-      const item = items?.find((i) => i.id === id);
-      if (!item || pinning.current) return;
+    async (ids: string[]) => {
+      const chosen = items?.filter((i) => ids.includes(i.id)) ?? [];
+      if (!chosen.length || pinning.current) return;
+      const pin = chosen.some((i) => !i.pinned);
       pinning.current = true;
       onActionError(null);
       try {
         // The backend emits `history-changed`; the list refetches (AD-2).
-        await setPinned(id, !item.pinned);
+        for (const i of chosen) if (i.pinned !== pin) await setPinned(i.id, pin);
       } catch (err) {
         onActionError(String(err));
       } finally {
@@ -132,14 +153,49 @@ export function useHistory(onActionError: (message: string | null) => void) {
     [items, onActionError],
   );
 
-  /** Selects the item `by` places along, staying inside the list. */
+  const select = useCallback((id: string | null) => {
+    setPicked([]);
+    setSelectedId(id);
+  }, []);
+
+  /**
+   * Selects the item `by` places along, staying inside the list. `extend`
+   * selects everything from where that started up to there.
+   */
   const move = useCallback(
-    (by: number) => {
+    (by: number, extend = false) => {
       if (!items?.length) return;
-      const index = items.findIndex((i) => i.id === selectedId) + by;
-      setSelectedId(items[Math.max(0, Math.min(items.length - 1, index))].id);
+      const from = items.findIndex((i) => i.id === selectedId);
+      const to = Math.max(0, Math.min(items.length - 1, from + by));
+      select(items[to].id);
+      if (!extend) return;
+      if (selectedIds.length < 2) anchor.current = selectedId;
+      const start = items.findIndex((i) => i.id === anchor.current);
+      const [first, last] = start < 0 ? [to, to] : [Math.min(start, to), Math.max(start, to)];
+      setPicked(items.slice(first, last + 1).map((i) => i.id));
     },
-    [items, selectedId],
+    [items, selectedId, selectedIds, select],
+  );
+
+  /**
+   * The selected items, for deleting them, with the selection moved on to a
+   * neighbour. Empty while a new filter is being applied.
+   */
+  const takeSelected = useCallback((): string[] => {
+    if (!items || !selectedIds.length || pendingReset.current) return [];
+    const last = items.findIndex((i) => i.id === selectedIds[selectedIds.length - 1]);
+    const before = items.findIndex((i) => i.id === selectedIds[0]) - 1;
+    select((items[last + 1] ?? items[before])?.id ?? null);
+    return selectedIds;
+  }, [items, selectedIds, select]);
+
+  /** Selects an item that has just come back. */
+  const reselect = useCallback(
+    async (id: string) => {
+      select(id);
+      await refresh(false);
+    },
+    [select, refresh],
   );
 
   // Keep relative times ("just now") fresh while the window stays open.
@@ -157,13 +213,16 @@ export function useHistory(onActionError: (message: string | null) => void) {
   return {
     query,
     view,
-    items: items ?? [],
+    items: items ?? NO_ITEMS,
     loaded: items !== null,
     selectedId,
+    selectedIds,
     resets,
-    enterTarget,
+    settled,
     cancelEnter,
-    select: setSelectedId,
+    select,
+    takeSelected,
+    reselect,
     now,
     error,
     applyFilter,

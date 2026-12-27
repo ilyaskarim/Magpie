@@ -1,12 +1,14 @@
 import { useAppName } from "../appName";
+import { useNumbersShown } from "../hooks/useNumbersShown";
 import { useViewSwitch } from "../hooks/useViewSwitch";
 import type { Magpie } from "../hooks/useMagpie";
 import { BirdMenu } from "./BirdMenu";
 import { EmptyState } from "./EmptyState";
 import { LineIcon } from "./icons";
-import { LISTBOX_ID } from "./items";
+import { itemProps, LISTBOX_ID } from "./items";
 import { ListItem } from "./ListItem";
 import { PermissionPrompt } from "./PermissionPrompt";
+import { selectionText } from "./selectionText";
 import { SearchBox } from "./SearchBox";
 
 /** The list of all or pinned items, with search. */
@@ -14,6 +16,7 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
   const { history, paste, paused, error, fatal } = magpie;
   const { items } = history;
   const listRef = useViewSwitch(history);
+  const numbersShown = useNumbersShown();
   return (
     <>
       <h1 className="visually-hidden">{useAppName()} history</h1>
@@ -51,26 +54,24 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
           />
         )}
         {items.length > 0 && (
-          <div id={LISTBOX_ID} ref={listRef} role="listbox" aria-label="Clipboard history">
-            {items.map((item) => (
+          <div id={LISTBOX_ID} ref={listRef} role="listbox" aria-label="Clipboard history" aria-multiselectable="true">
+            {items.map((item, index) => (
               <ListItem
                 key={item.id}
-                item={item}
-                selected={item.id === history.selectedId}
+                {...itemProps(magpie, item, index, numbersShown)}
+                current={item.id === history.selectedId}
                 resets={history.resets}
-                query={history.query}
-                now={history.now}
-                onPaste={() => {
-                  history.select(item.id);
-                  void paste.paste(item.id);
-                }}
-                onPin={() => void history.togglePin(item.id)}
               />
             ))}
           </div>
         )}
         <EmptyState magpie={magpie} />
       </div>
+      {selectionText(magpie) && (
+        <div className="notice" role="status">
+          {selectionText(magpie)}
+        </div>
+      )}
       {paste.notice && (
         <div className="notice" role="status">
           <span>{paste.notice.text}</span>

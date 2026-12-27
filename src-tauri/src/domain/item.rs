@@ -76,6 +76,20 @@ pub struct ImageData {
     pub height: u32,
 }
 
+/// Everything about a deleted item, so that the deletion can be undone. Kept
+/// in memory only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedItem {
+    pub id: String,
+    pub kind: ItemKind,
+    pub content_hash: String,
+    pub content: ItemContent,
+    pub source_app: Option<String>,
+    pub created_at: i64,
+    pub last_copied_at: i64,
+    pub pinned: bool,
+}
+
 /// A small picture of a copied file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thumbnail {
@@ -109,6 +123,46 @@ pub struct ItemContent {
     pub html: Option<String>,
     pub image: Option<ImageData>,
     pub files: Vec<String>,
+}
+
+impl ItemContent {
+    /// Text without its formatting. Images and files are not text and stay
+    /// as they are.
+    pub fn into_plain(mut self) -> Self {
+        if self.text.is_some() && self.image.is_none() && self.files.is_empty() {
+            self.html = None;
+        }
+        self
+    }
+
+    fn is_text(&self) -> bool {
+        self.text.is_some() && self.image.is_none() && self.files.is_empty()
+    }
+
+    /// Joins neighbours that fit into one paste: texts, one per line and
+    /// without formatting, and files. Everything else stays separate.
+    pub fn merge(contents: Vec<Self>) -> Vec<Self> {
+        let mut merged: Vec<Self> = Vec::new();
+        for next in contents {
+            match merged.last_mut() {
+                Some(last) if last.is_text() && next.is_text() => {
+                    let text = last.text.get_or_insert_default();
+                    text.push('\n');
+                    text.push_str(next.text.as_deref().unwrap_or_default());
+                    last.html = None;
+                }
+                Some(last) if !last.files.is_empty() && !next.files.is_empty() => {
+                    last.files.extend(next.files);
+                    // They describe one of the items only.
+                    last.text = None;
+                    last.html = None;
+                    last.image = None;
+                }
+                _ => merged.push(next),
+            }
+        }
+        merged
+    }
 }
 
 /// A capture about to be recorded. `id` is used only if no row with the same

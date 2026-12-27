@@ -34,9 +34,6 @@
   summary: Reconcile "Open at login" with the real system state.
   evidence: the switch shows only the stored value; nothing calls the autostart plugin's is_enabled (medium).
 - source_spec: `_bmad-output/implementation-artifacts/spec-perch-ui.md`
-  summary: Let the user delete an item and clear the history.
-  evidence: removal happens only through retention, and pinned items are exempt; a secret copied by accident cannot be removed. The approved design has no control for it (medium).
-- source_spec: `_bmad-output/implementation-artifacts/spec-perch-ui.md`
   summary: Test that shell::settings::update trims history, refreshes the tray and emits settings-changed.
   evidence: removing the run_retention call passes every test; needs the Tauri mock-runtime harness.
 - source_spec: `_bmad-output/implementation-artifacts/spec-perch-ui.md`

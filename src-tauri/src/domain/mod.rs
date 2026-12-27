@@ -12,8 +12,8 @@ pub mod target;
 
 pub use error::CoreError;
 pub use item::{
-    ClipboardContent, ClipboardImage, ImageData, ImageRef, ItemContent, ItemKind, ItemSummary,
-    NewCapture, Recorded, Thumbnail,
+    ClipboardContent, ClipboardImage, DeletedItem, ImageData, ImageRef, ItemContent, ItemKind,
+    ItemSummary, NewCapture, Recorded, Thumbnail,
 };
 pub use settings::Settings;
 pub use target::TargetApp;
