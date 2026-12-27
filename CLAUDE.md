@@ -36,10 +36,12 @@ History is stored in SQLite under the app's local data folder
 
 **Every branch must bump the app version once** — one bump per branch, not
 per commit or per push. Follow-up commits on a branch that has already
-bumped keep the same number. The version lives in three places that must stay
-in sync: `package.json`, `src-tauri/tauri.conf.json` and
-`src-tauri/Cargo.toml`. Nothing bumps it automatically, and no CI check will
-catch a forgotten bump. Bumps made on branches are provisional; the number is
+bumped keep the same number. The app's version is the one in
+`package.json`; `src-tauri/tauri.conf.json` reads it from there. Set the same
+number in `src-tauri/Cargo.toml`, and let `npm install` and `cargo check`
+update the two lock files. `npm run check:version` (also run by CI) fails if
+they differ, but nothing bumps the version automatically, and no check catches
+a forgotten bump. Bumps made on branches are provisional; the number is
 settled at merge, so on a merge conflict keep the higher value.
 
 **No Claude / AI attribution anywhere.** Commit messages and PR descriptions

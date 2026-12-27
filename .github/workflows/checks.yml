@@ -23,6 +23,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm run check:version
       - run: npm ci
       # Builds the interface too. Chrome is part of the runner.
       - run: npm run test:ui

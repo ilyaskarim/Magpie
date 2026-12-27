@@ -1,14 +1,16 @@
 {
   "name": "magpie",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "check:version": "node scripts/check-version.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.0",
