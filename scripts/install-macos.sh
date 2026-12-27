@@ -13,7 +13,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILT="$ROOT/src-tauri/target/release/bundle/macos/Magpie.app"
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# A second copy would show up in Spotlight and confuse the permission.
+trap 'rm -rf "$WORK" "$BUILT"' EXIT
 
 # The certificate's SHA-1, or nothing. Signing by hash is never ambiguous.
 identity_hash() {
@@ -55,7 +56,12 @@ npm run tauri build -- --bundles app
 
 echo "Signing. If macOS asks to use the key, choose Always Allow."
 ditto "$BUILT" "$WORK/Magpie.app"
-codesign --force --deep --timestamp=none --sign "$HASH" "$WORK/Magpie.app"
+if ! codesign --force --deep --timestamp=none --sign "$HASH" "$WORK/Magpie.app"; then
+  echo "Not installed: codesign could not use the key. If you declined the" >&2
+  echo "keychain prompt, run this again and choose Always Allow. The installed" >&2
+  echo "app was not changed." >&2
+  exit 1
+fi
 codesign --verify --deep --strict "$WORK/Magpie.app"
 if codesign -d -r- "$WORK/Magpie.app" 2>&1 | grep -q cdhash; then
   echo "The signature would change with every build; not installing." >&2
@@ -71,7 +77,5 @@ done
 rm -rf "$APP"
 ditto "$WORK/Magpie.app" "$APP"
 codesign --verify --deep --strict "$APP"
-# A second copy would show up in Spotlight and confuse the permission.
-rm -rf "$BUILT"
 open "$APP"
 echo "Installed $APP"
