@@ -48,6 +48,39 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
 - **CAP-10**
   - **intent:** A settings screen lets the user change the hotkey, ignored apps, retention limits, launch at login and pause state.
   - **success:** Each setting changed in the UI takes effect without a restart and persists across restarts; invalid input (e.g. an unusable hotkey) shows a readable error.
+- **CAP-11**
+  - **intent:** Short sounds confirm that a copy was recorded and that an item was pasted; the user picks each sound (Chirp, Tap, Pop or None) and the volume.
+  - **success:** The copy sound plays only when a copy was actually recorded (never for private copies or while paused), the paste sound when an item was pasted, and the copy sound when Magpie could only copy; None or volume 0 is silent.
+- **CAP-12**
+  - **intent:** The user can delete items, pinned or not, with Delete or Backspace, undo that while the window is open, and clear everything that is not pinned from Settings.
+  - **success:** A deleted item is gone from the list, the search, the database file and the image folder; ⌘Z brings it back unchanged until the window hides; clearing asks first. Backspace never deletes an item while there is search text or while it is held down.
+- **CAP-13**
+  - **intent:** Shift with an arrow key selects several neighbouring items, to paste, delete or pin them together.
+  - **success:** Texts arrive as one paste, one per line and without formatting; files as one paste; a mix is pasted one after another, in list order.
+- **CAP-14**
+  - **intent:** Text can be pasted without its formatting: once with Shift+Enter, or always with a setting.
+  - **success:** Pasting a formatted item this way writes only its plain text to the clipboard.
+- **CAP-15**
+  - **intent:** Space shows the selected item large above the panel's cards, and Cmd/Ctrl+1 to 9 pastes one of the first nine items.
+  - **success:** Arrows change the large preview, Space or Esc closes it, and the cards do not move; holding Cmd/Ctrl shows the numbers.
+- **CAP-16**
+  - **intent:** The user can narrow items down by type, source app and date, on their own or with a search; links and colour codes are types of their own.
+  - **success:** Every chosen filter holds for each result. A text that is one web address shows its site, one that is a colour code shows the colour. Nothing is loaded from a link.
+- **CAP-17**
+  - **intent:** Searching also finds pictures by the words in them (macOS).
+  - **success:** A copied screenshot is found by a word in it shortly after the copy. The text is read on the Mac, and deleted with the picture.
+- **CAP-18**
+  - **intent:** A copied file is kept as a reference, never as a copy, and stays recognisable after its original is gone.
+  - **success:** A renamed or moved file still pastes (macOS). A deleted one is marked "Original deleted" and shows the picture kept when it was copied. A disk that is not connected is not reported as a deletion. Stored pictures stay under 50 MB each and 1 GB together.
+- **CAP-19**
+  - **intent:** The user can sort items into named lists.
+  - **success:** Cmd/Ctrl+L puts the selected items in lists, or takes them out. Tab goes through all, pinned and each list. Items in a list are never removed by limits or "Clear history", and undoing a deletion brings an item back to its lists.
+- **CAP-20**
+  - **intent:** The user can name any item and edit the text of text items.
+  - **success:** Cmd/Ctrl+E changes the saved copy or adds a new item. The name is found by the search. An unsaved edit survives the window hiding.
+- **CAP-21**
+  - **intent:** A Paste Stack collects what is copied and pastes it again one by one (macOS).
+  - **success:** Each Cmd+V in any app pastes the next item, first or last copied first; "Paste rest" pastes what is left at once. The items stay in the history.
 
 ## Constraints
 
@@ -56,7 +89,7 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
 - No network calls, no telemetry, no account. Data never leaves the machine.
 - Storage sits behind a trait and every item has a stable UUID, so sync can be added later.
 - Idle CPU near zero: OS change notifications where they exist; polling only where they do not, at a documented, sane interval.
-- The history window is created once and kept hidden; it is never recreated.
+- The preview panel is always loaded, so it opens at once. The other windows exist only while they are used, and a used panel is replaced while hidden, to save memory.
 - No `unwrap()` on anything touching the OS or disk; errors reach the UI as readable messages.
 - The OS clipboard sits behind a trait; dedupe, retention, search and privacy tests run against a fake.
 - The product name is defined in one place; nothing is copied from Paste's name, design, icons or copy.

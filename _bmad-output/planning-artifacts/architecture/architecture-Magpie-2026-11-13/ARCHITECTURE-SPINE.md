@@ -90,7 +90,7 @@ Arrows are allowed dependencies. Nothing depends on `shell`; `domain` depends on
 
 - **Binds:** all
 - **Prevents:** Naming and shape drift across the Rust/TypeScript boundary.
-- **Rule:** Tauri commands are snake_case verbs (`list_items`, `search`, `paste_item`, `set_pinned`, `delete_item`, `get_settings`, `update_settings`). DTOs use `#[serde(rename_all = "camelCase")]`. Errors cross the boundary as `AppError` (AD-14), serialised as a readable string. Events are `history-changed`, `settings-changed` and `window-shown` (AD-17). `src/api.ts` is the only frontend module that calls `invoke` or `listen`, and it mirrors the DTOs as TypeScript types.
+- **Rule:** Tauri commands are snake_case verbs (`list_items`, `search`, `paste_items`, `set_pinned`, `delete_items`, `get_settings`, `update_settings`). DTOs use `#[serde(rename_all = "camelCase")]`. Errors cross the boundary as `AppError` (AD-14), serialised as a readable string. Events are `history-changed`, `settings-changed` and `window-shown` (AD-17). `src/api.ts` is the only frontend module that calls `invoke` or `listen`, and it mirrors the DTOs as TypeScript types.
 
 ### AD-10 — Settings
 

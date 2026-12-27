@@ -6,10 +6,6 @@ use crate::domain::CoreError;
 /// plain, human-readable string so the UI can show them as-is.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    #[error("Could not register the shortcut \"{shortcut}\": {reason}")]
-    Shortcut { shortcut: String, reason: String },
-    #[error("Window error: {0}")]
-    Window(String),
     #[error("History is unavailable: {0}")]
     StoreUnavailable(String),
     #[error("Could not open the history database: {0}")]

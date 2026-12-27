@@ -1,11 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the history window",
+  "description": "Capability for the list, preview and Paste Stack windows",
   "windows": [
-    "main"
+    "main",
+    "preview",
+    "stack"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-start-dragging"
   ]
 }

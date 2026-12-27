@@ -3,10 +3,11 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::time::Duration;
 
 use super::capture::lock;
-use crate::domain::TargetApp;
 use crate::domain::error::CoreResult;
+use crate::domain::{CoreError, ItemContent, TargetApp};
 use crate::ports::{ClipboardWriter, Paster, Store};
 
 /// Magpie's own clipboard writes (AD-7), shared by the paste command and the
@@ -93,22 +94,52 @@ pub enum PasteOutcome {
     CopiedOnly(CopiedOnlyReason),
 }
 
-/// Pastes item `item_id` into `target`:
+/// Between two pastes in a row: the target app reads the clipboard only when
+/// it handles the keystroke, so the next write must wait for that.
+const NEXT_PASTE_DELAY: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 300 });
+
+/// Writes `content`, marking the write as Magpie's own (AD-7).
+pub fn write_own<C: ClipboardWriter + ?Sized>(
+    clipboard: &C,
+    content: &ItemContent,
+    own_seq: &OwnWrites,
+) -> CoreResult<()> {
+    own_seq.begin();
+    if let Err(e) = clipboard.write(content) {
+        own_seq.cancel();
+        return Err(e);
+    }
+    match clipboard.sequence() {
+        Ok(seq) => own_seq.record(seq),
+        Err(e) => {
+            // The copy itself worked; at worst the watcher bumps the item.
+            own_seq.cancel();
+            eprintln!("paste: could not read the clipboard sequence: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// Pastes the items `ids`, in that order, into `target`; `plain` leaves out
+/// the formatting of text. Texts, and files, are joined into one paste; a mix
+/// is pasted one after another.
 ///
-/// 1. read the item (a missing item is an error, nothing else happens and
+/// 1. read the items (a missing item is an error, nothing else happens and
 ///    the window stays open);
-/// 2. write the clipboard, marking the write as Magpie's own (AD-7);
-/// 3. only after a successful write, move the item to the top
+/// 2. write every stored representation, marking the write as Magpie's own (AD-7);
+/// 3. only after a successful write, move the items to the top
 ///    (`last_copied_at = now`, `source_app` unchanged);
 /// 4. without a target or without the permission, stop here with the window
 ///    still open, so the UI can say "copied, press paste yourself";
 /// 5. otherwise `hide` the window, reactivate the saved app, wait until it
 ///    is frontmost and send Cmd/Ctrl+V (AD-12).
 ///
-/// Every outcome after step 2 leaves the item on the clipboard.
+/// Every outcome after step 2 leaves the item on the clipboard. A mix cannot
+/// be copied at once, so without target or permission it is an error.
 #[allow(clippy::too_many_arguments)]
 pub fn paste<S, C, P>(
-    item_id: &str,
+    ids: &[String],
+    plain: bool,
     target: Option<&TargetApp>,
     store: &Mutex<S>,
     clipboard: &C,
@@ -122,45 +153,65 @@ where
     C: ClipboardWriter + ?Sized,
     P: Paster + ?Sized,
 {
-    // One store operation per lock (AD-11).
-    let text = lock(store).get_text(item_id)?;
-
-    own_seq.begin();
-    if let Err(e) = clipboard.write_text(&text) {
-        own_seq.cancel();
-        return Err(e);
+    let mut contents = Vec::with_capacity(ids.len());
+    for id in ids {
+        // One store operation per lock (AD-11).
+        let content = lock(store).get_content(id)?;
+        contents.push(if plain { content.into_plain() } else { content });
     }
-    match clipboard.sequence() {
-        Ok(seq) => own_seq.record(seq),
-        Err(e) => {
-            // The copy itself worked; at worst the watcher bumps the item.
-            own_seq.cancel();
-            eprintln!("paste: could not read the clipboard sequence: {e}");
-        }
-    }
-
-    lock(store).touch(item_id, now)?;
-
-    let Some(target) = target else {
-        return Ok(PasteOutcome::CopiedOnly(CopiedOnlyReason::NoTarget));
+    let mut parts = ItemContent::merge(contents).into_iter();
+    let first = parts.next().ok_or(CoreError::NotFound)?;
+    let blocked = match target {
+        None => Some(CopiedOnlyReason::NoTarget),
+        Some(_) if !paster.is_trusted() => Some(CopiedOnlyReason::NotTrusted),
+        Some(_) => None,
     };
-    if !paster.is_trusted() {
-        return Ok(PasteOutcome::CopiedOnly(CopiedOnlyReason::NotTrusted));
-    }
-
-    hide();
-    if !paster.activate(target) {
-        return Ok(PasteOutcome::CopiedOnly(
-            CopiedOnlyReason::TargetUnavailable,
+    if blocked.is_some() && parts.len() > 0 {
+        return Err(CoreError::Paste(
+            "these items cannot be copied together; select only text or only files".into(),
         ));
     }
-    match paster.send_paste() {
-        Ok(()) => Ok(PasteOutcome::Pasted),
-        Err(e) => {
+
+    write_own(clipboard, &first, own_seq)?;
+
+    // The first of several ends up on top, so they keep their order.
+    for (id, at) in ids.iter().zip((0..=now).rev()) {
+        lock(store).touch(id, at)?;
+    }
+
+    let target = match (target, blocked) {
+        (Some(target), None) => target,
+        (_, reason) => {
+            return Ok(PasteOutcome::CopiedOnly(
+                reason.unwrap_or(CopiedOnlyReason::NoTarget),
+            ));
+        }
+    };
+
+    hide();
+    let mut part = Some(first);
+    while part.is_some() {
+        // Checked before every keystroke, in case the user switched apps.
+        if !paster.activate(target) {
+            return Ok(PasteOutcome::CopiedOnly(
+                CopiedOnlyReason::TargetUnavailable,
+            ));
+        }
+        if let Err(e) = paster.send_paste() {
             eprintln!("paste: {e}");
-            Ok(PasteOutcome::CopiedOnly(CopiedOnlyReason::PasteFailed))
+            return Ok(PasteOutcome::CopiedOnly(CopiedOnlyReason::PasteFailed));
+        }
+        part = parts.next();
+        if let Some(next) = &part {
+            std::thread::sleep(NEXT_PASTE_DELAY);
+            // The window is gone, so an error would not be seen.
+            if let Err(e) = write_own(clipboard, next, own_seq) {
+                eprintln!("paste: {e}");
+                return Ok(PasteOutcome::CopiedOnly(CopiedOnlyReason::PasteFailed));
+            }
         }
     }
+    Ok(PasteOutcome::Pasted)
 }
 
 #[cfg(test)]
@@ -168,7 +219,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use crate::domain::{CoreError, NewCapture};
+    use crate::domain::{ClipboardContent, NewCapture, Settings};
     use crate::ports::clipboard::fakes::FakeClipboard;
     use crate::ports::frontmost::fakes::FakeFrontmost;
     use crate::ports::paster::fakes::FakePaster;
@@ -222,7 +273,8 @@ mod tests {
     impl Fixture {
         fn run(&self, target: Option<&TargetApp>, paster: &FakePaster) -> CoreResult<PasteOutcome> {
             paste(
-                &self.old_id,
+                std::slice::from_ref(&self.old_id),
+                false,
                 target,
                 &self.store,
                 &self.clip,
@@ -236,7 +288,7 @@ mod tests {
         /// Copied, moved to the top with no new row, and hidden `hidden`
         /// times.
         fn assert_copied_and_bumped(&self, hidden: usize) {
-            assert_eq!(*self.clip.writes.borrow(), ["old text"]);
+            assert_eq!(self.clip.written_texts(), ["old text"]);
             assert_eq!(self.hidden.get(), hidden);
             let items = lock(&self.store).list_recent(10).unwrap();
             assert_eq!(items.len(), 2, "no new row");
@@ -338,12 +390,102 @@ mod tests {
         f.assert_copied_and_bumped(1);
     }
 
+    /// Pastes `ids` with everything granted; returns what was written.
+    fn paste_all(
+        f: &Fixture,
+        ids: &[String],
+        plain: bool,
+        paster: &FakePaster,
+    ) -> Vec<ItemContent> {
+        let out = paste(
+            ids,
+            plain,
+            Some(&textedit()),
+            &f.store,
+            &f.clip,
+            paster,
+            &f.own,
+            10,
+            &|| {},
+        );
+        assert_eq!(out.unwrap(), PasteOutcome::Pasted);
+        f.clip.written.borrow().clone()
+    }
+
+    fn record(f: &Fixture, content: ClipboardContent, at: i64) -> String {
+        let capture = NewCapture::from_clipboard(content, None, at).unwrap();
+        lock(&f.store).record(&capture).unwrap().id
+    }
+
+    #[test]
+    fn several_texts_are_one_paste_and_keep_their_order() {
+        let f = fixture();
+        let ids: Vec<_> = lock(&f.store)
+            .list_recent(10)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        let paster = FakePaster::granted();
+        let written = paste_all(&f, &ids, false, &paster);
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0].text.as_deref(), Some("new text\nold text"));
+        assert_eq!(paster.pastes.get(), 1);
+        let after = lock(&f.store).list_recent(10).unwrap();
+        assert!(after.iter().map(|i| &i.id).eq(&ids));
+    }
+
+    #[test]
+    fn a_mix_is_pasted_one_after_another_but_never_half_copied() {
+        let f = fixture();
+        let files = ClipboardContent {
+            files: vec!["/tmp/a.txt".into()],
+            ..ClipboardContent::default()
+        };
+        let ids = [f.old_id.clone(), record(&f, files, 3)];
+        let blocked = paste(
+            &ids,
+            false,
+            None,
+            &f.store,
+            &f.clip,
+            &FakePaster::granted(),
+            &f.own,
+            10,
+            &|| {},
+        );
+        assert!(matches!(blocked, Err(CoreError::Paste(_))));
+        assert!(f.clip.written.borrow().is_empty());
+
+        let paster = FakePaster::granted();
+        let written = paste_all(&f, &ids, false, &paster);
+        assert_eq!(written.len(), 2);
+        assert_eq!(written[1].files, ["/tmp/a.txt"]);
+        assert_eq!(paster.pastes.get(), 2);
+        assert!(f.own.is_own(Some(f.clip.seq.get())));
+    }
+
+    #[test]
+    fn plain_leaves_out_the_formatting() {
+        let f = fixture();
+        let html = ClipboardContent {
+            text: Some("a".into()),
+            html: Some("<b>a</b>".into()),
+            ..ClipboardContent::default()
+        };
+        let id = record(&f, html, 3);
+        let written = paste_all(&f, &[id], true, &FakePaster::granted());
+        assert_eq!(written[0].text.as_deref(), Some("a"));
+        assert_eq!(written[0].html, None);
+    }
+
     #[test]
     fn vanished_item_is_an_error_and_changes_nothing() {
         let f = fixture();
         let paster = FakePaster::granted();
         let err = paste(
-            "missing",
+            &["missing".into()],
+            false,
             Some(&textedit()),
             &f.store,
             &f.clip,
@@ -354,7 +496,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, CoreError::NotFound));
-        assert!(f.clip.writes.borrow().is_empty());
+        assert!(f.clip.written.borrow().is_empty());
         assert_eq!(f.hidden.get(), 0, "window stays open");
         assert!(paster.activated.borrow().is_empty());
         assert_eq!(lock(&f.store).list_recent(1).unwrap()[0].last_copied_at, 2);
@@ -388,6 +530,7 @@ mod tests {
             &FakeFrontmost(Some("Terminal".into())),
             &f.store,
             &f.own,
+            &Settings::default(),
             20,
         )
         .unwrap();
@@ -405,6 +548,7 @@ mod tests {
             &FakeFrontmost(Some("Terminal".into())),
             &f.store,
             &f.own,
+            &Settings::default(),
             30,
         )
         .unwrap();
@@ -445,5 +589,37 @@ mod tests {
         own.cancel();
         assert!(!own.is_own(Some(11)), "cancel ends the pending state");
         assert!(own.is_own(Some(10)));
+    }
+
+    #[test]
+    fn all_representations_are_written_together() {
+        let f = fixture();
+        let copied = ClipboardContent {
+            text: Some("a.txt".into()),
+            html: Some("<b>a</b>".into()),
+            image: FakeClipboard::with_image([1; 4]).image,
+            files: vec!["/tmp/a.txt".into()],
+        };
+        let capture = NewCapture::from_clipboard(copied.clone(), None, 3).unwrap();
+        let id = lock(&f.store).record(&capture).unwrap().id;
+        paste(
+            std::slice::from_ref(&id),
+            false,
+            None,
+            &f.store,
+            &f.clip,
+            &FakePaster::granted(),
+            &f.own,
+            10,
+            &|| {},
+        )
+        .unwrap();
+        let expected = ItemContent {
+            text: copied.text,
+            html: copied.html,
+            image: copied.image.map(|i| i.image),
+            files: copied.files,
+        };
+        assert_eq!(*f.clip.written.borrow(), [expected]);
     }
 }

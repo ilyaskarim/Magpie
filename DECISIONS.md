@@ -57,18 +57,25 @@ with `AD-n` IDs are defined in
 - **Why:** a clipboard manager lives in the background. Two instances
   would both record the clipboard and fight over the hotkey.
 
-### One window, created at startup, hidden and shown
+### Two windows, hidden and shown
 
-- **Chosen:** the `main` window is declared in `tauri.conf.json` with
-  `visible: false`; close and focus loss hide it.
-- **Why:** the brief's under-150 ms target. Creating a webview on demand
-  costs far more than showing a hidden one.
+- **Chosen:** `preview` (the wide panel) and `main` (the list and settings
+  under the tray icon) are declared in `tauri.conf.json` with
+  `visible: false`; close and focus loss hide them. Only one is visible at
+  a time. The paste-back app is forgotten only when both are hidden, so it
+  survives going from one window to the other.
+- **Alternative:** one window that changes size and content.
+- **Why:** the brief's under-150 ms target. When the windows exist is decided
+  in "Windows exist only while they are needed".
 
-### Tray click behaviour per OS
+### Tray click: the list on left, the menu on right, on both systems
 
-- **Chosen:** macOS: any click opens the menu. Windows: left click opens
-  the history window, right click opens the menu.
-- **Why:** each matches its platform's convention.
+- **Chosen:** left click toggles the list under the icon; right click opens
+  the menu. This replaces "any click opens the menu" on macOS.
+- **Why:** the approved design. The list is the everyday action, and the
+  same menu is also behind the bird button in both windows.
+- A click on the icon first takes focus from the list, which hides it. A
+  click within 300 ms of that counts as "close", so it does not reopen.
 
 ### No opener plugin; strict CSP
 
@@ -76,6 +83,12 @@ with `AD-n` IDs are defined in
   only `'self'`, IPC and local asset/data images.
 - **Why:** the app must make no network calls. The CSP makes an accidental
   remote request from the webview fail.
+
+### Window corners rounded through the view's layer (macOS)
+
+- **Chosen:** the content view's layer is clipped to a radius.
+- **Alternative:** a transparent window, which on macOS needs Tauri's
+  private-API feature.
 
 ## Clipboard
 
@@ -191,9 +204,9 @@ ones where a reasonable person might have chosen differently:
   now". Once it exists, "Open Accessibility settings" opens the pane
   directly instead of the one-time system prompt.
 - **Alternatives:** a `settings` table now; an in-memory flag.
-- **Why:** the settings table and `SettingsService` arrive in stage f, and
-  an in-memory flag would show the explainer on every launch. The marker
-  can move into `Settings` when that exists.
+- **Why:** the settings table did not exist yet, and an in-memory flag
+  would show the explainer on every launch. It stays a file: it is not
+  something the user sets.
 
 ### Paste-back without the permission: copy, say so, then return focus
 
@@ -225,3 +238,214 @@ ones where a reasonable person might have chosen differently:
   50 ms at 10,000 items (13 ms measured). A clipboard history is mostly
   recalled by "the thing I copied recently", so recency order beats
   relevance order.
+
+### Settings load before retention at startup
+
+- **Chosen:** open → migrate → orphan sweep → load settings → retention →
+  hotkey → watcher.
+- **Why:** AD-18 lists retention first, but it needs the user's limits;
+  running it with the defaults could delete items the user chose to keep.
+
+### Unreadable settings: defaults, but paused
+
+- **Chosen:** if the stored settings cannot be used, Magpie starts with the
+  defaults and with capture paused, and logs that without the contents.
+- **Why:** the list of ignored apps is lost with them, so recording could
+  store something private. The tray and both windows show the pause.
+
+### Privacy is checked before anything is read
+
+- Copies marked concealed or transient, copies from ignored apps and copies
+  made while paused are recognised from the format names, the source app and
+  the settings only. No app is ignored by default: password managers mark
+  their copies themselves.
+
+### Sounds are generated, not shipped
+
+- **Chosen:** Chirp, Tap and Pop are synthesised as WAV data in Rust, with
+  the tones from the design, and played by the OS (`NSSound`,
+  `PlaySoundW`). The copy sound plays only after a copy was recorded, and
+  also when a paste could only copy.
+- **Alternative:** audio files and a playback crate.
+- **Why:** no new dependency, no licences, and volume is just a factor.
+
+### HTML previews are rebuilt from an allowlist
+
+- **Chosen:** copied HTML is parsed into an inert document and rebuilt as
+  React elements from a short list of tags, without any attribute.
+- **Alternatives:** a sandboxed iframe per card; a sanitiser library.
+- **Why:** nothing copied can run, load or style anything, and no
+  dependency is needed. Colours and fonts are lost in the preview only;
+  pasting gives back the original.
+
+### A blocked paste stays on screen
+
+- **Chosen:** when macOS has not granted Accessibility, the notice no longer
+  goes away after 1.5 s. It stays with a "Fix…" button, and Esc returns to
+  the previous app so that ⌘V works there. This replaces the timed return
+  above for that case only; without a saved app the timer stays.
+- **Why:** the owner missed the short notice and saw only a paste that did
+  nothing. The fix also explains the entry of an older version, which looks
+  switched on but does not count.
+
+### Local installs are signed with a self-signed certificate
+
+- **Chosen:** `scripts/install-macos.sh` signs with a certificate it creates
+  once in the login keychain. `tauri.conf.json` is unchanged.
+- **Alternatives:** ad hoc signing; an Apple Developer ID.
+- **Why:** macOS ties the permission to the signature, and an ad hoc one
+  changes with every build. A Developer ID is needed to distribute the app,
+  not to use it on one Mac.
+
+### File previews come from Quick Look
+
+- **Chosen:** on macOS, `QLThumbnailGenerator` makes the pictures for copied
+  files, as in the Finder: photos, video frames, first pages, else the icon
+  of the type. They load when a card scrolls into view, stay in memory and
+  are never stored. The UI asks by item and position, never by path.
+- **Alternatives:** the asset protocol for the original files; decoding
+  images and videos ourselves.
+- **Why:** one API covers every file type, and the web view gets no access
+  to the user's folders. New direct dependencies: `block2` and
+  `objc2-quick-look-thumbnailing` (same family as the other bindings) and
+  `base64`; all permissive.
+- **Limits:** a file that was moved or deleted shows its name only, and so
+  do all files on Windows for now.
+
+### All cards are equally wide, and switching is animated
+
+- **Chosen:** every card is 232 px wide, so five fill the panel; the approved
+  design widened the selected one to 420 px. The strip glides to the next
+  card, colours fade, and All/Pinned slides in. Deleted cards shrink away
+  while the others close the gap; the deletion itself does not wait. Settings > Animations turns
+  this off (on by default), and "Reduce motion" in the system always wins.
+- **Why:** the owner found the changing width distracting. Reopening the
+  panel and searching stay instant, so nothing delays a paste.
+
+### Deleting is immediate, and undo lives in memory
+
+- **Chosen:** Delete or Backspace removes the selected items at once, pinned
+  ones too. ⌘Z brings them back until the window hides; what it needs is only
+  in memory. While there is search text those keys edit it, and ⌘⌫ deletes.
+  A held key never deletes. Clearing the history asks first and is final.
+- **Alternatives:** asking every time; a trash folder in the database.
+- **Why:** the main reason to delete is a secret copied by accident, so
+  nothing may stay on disk. SQLite and its search index overwrite deleted
+  content (`secure_delete`) and the journal is emptied after each deletion.
+  This is not a guarantee against forensic tools or backups.
+
+### Several items are joined where the clipboard allows it
+
+- **Chosen:** neighbouring texts become one plain text, one per line, and
+  files one list of files. A mix is pasted one by one, 300 ms apart, because
+  the other app reads the clipboard only when it handles the keystroke.
+  Without permission or a target app a mix is refused, not half copied.
+- **Alternatives:** always one by one, which is slower and depends on timing.
+
+### Number shortcuts and the large preview
+
+- **Chosen:** ⌘1 to ⌘9 and a large preview on Space, which grows the panel's
+  window upwards. This reverses the Perch spec, which left ⌘1 to ⌘9 out; the
+  owner approved it on 2026-12-27. The list window has no large preview.
+
+### Links and colours are decided when an item is stored
+
+- **Chosen:** a `flavor` column next to `kind`, for text that is exactly one
+  web address or colour code. `kind` stays part of the dedupe key.
+- **Why:** filtering stays a plain indexed query. `#123` counts as text, since
+  it is more often an issue number; `#fff` and `#000` are colours.
+- **Limits:** link cards show no title or picture: Magpie makes no network
+  calls.
+
+### Text in pictures is read by Apple's Vision framework
+
+- **Chosen:** a background thread reads one stored picture at a time, and the
+  search index covers the result. New dependency: `objc2-vision` (same family
+  as the other bindings, permissive).
+- **Alternatives:** bundling Tesseract, which is large and less accurate.
+- **Limits:** macOS only. Only pictures Magpie stores are read, not files it
+  knows by path: opening those could make macOS ask for access to folders.
+  The main process
+  uses more memory once the framework has been loaded.
+
+### Settings follow the system
+
+- **Chosen:** "Open at login" is compared with the system each time a window
+  is shown. On macOS that includes the switch in Login Items, through
+  `SMAppService` (new dependency `objc2-service-management`), because the
+  launch agent's file stays when the user turns it off there.
+- A shortcut that could not be registered is tried again, and named in
+  Settings if it still fails. macOS does not report every conflict: two apps
+  can hold the same keys without an error.
+
+### The V key is looked up in the current keyboard layout
+
+- **Chosen:** Carbon's `UCKeyTranslate`, with Cmd held, before every paste;
+  the usual key if a layout has no V. The few functions are declared by hand
+  because no crate in use binds them.
+- **Why:** on Dvorak, V is another key, and "Dvorak - QWERTY ⌘" changes with
+  Cmd. Checked with the 251 layouts on the development Mac.
+
+### Interface tests run in Chrome with a stand-in backend
+
+- **Chosen:** Playwright (`tests/ui`), using the installed Chrome. GitHub runs
+  them for every pull request, and the Rust checks on macOS and Windows.
+- **Limits:** they do not cover the real windows, focus or pasting.
+
+### Copied files are references, and a deleted original stays recognisable
+
+- **Chosen:** for a copied file Magpie keeps the path, a macOS bookmark (about
+  1 KB) and small pictures of the first three files. A renamed or moved file
+  is found through its bookmark, and the history then takes over the new path.
+  If the original is deleted for good, the item stays, marked "Original
+  deleted", but cannot be pasted. A disk that is not connected is told apart
+  from that. The owner approved this on 2026-12-27.
+- **Alternatives:** copying the files, which would double the disk space of
+  every copied video and keep files the user meant to delete.
+- The path is tried before the bookmark, because many apps save by putting a
+  new file in the old one's place.
+- Pictures are stored in full only where there is no file, such as
+  screenshots: at most 50 MB each and 1 GB together, after which the oldest
+  go. Pinned items and items in lists do not count. The icon the Finder adds
+  to copied files is no longer stored; pictures other apps add are, since
+  screenshot tools often copy a temporary file with them.
+- **Limits:** on Windows there are no bookmarks or kept pictures yet, so a
+  moved file counts as deleted.
+
+### Named lists keep their items, and edits replace the text
+
+- **Chosen:** an item can be in several lists. Items in lists are kept like
+  pinned ones: neither the limits nor "Clear history" remove them. Deleting a
+  list leaves its items in the history.
+- An edited text is stored as plain text, and copying that text again finds
+  the edited item. A name survives the item being copied again and is part of
+  the search.
+- Texts over 100,000 characters can only be named: the window gets no more
+  than that, so saving would cut them.
+
+### The Paste Stack watches Cmd+V instead of taking it over
+
+- **Chosen:** the next item always waits on the clipboard. A global monitor
+  notices Cmd+V, and 300 ms later the item after it is put there.
+- **Alternatives:** taking Cmd+V over with a hotkey and sending our own. A
+  fault in Magpie would then break pasting in every app.
+- **Limits:** macOS only. Nothing tells Magpie about "Paste" chosen from a
+  menu, or about keys typed in password fields, so the stack does not move on
+  after those. Two pastes within 300 ms paste the same item twice. Needs the
+  Accessibility permission, like pasting itself.
+
+### Windows exist only while they are needed
+
+- **Chosen:** only the panel is loaded ahead. The list and the Paste Stack are
+  made when they are opened. After two minutes without the list or the panel,
+  the list goes, and a fresh hidden panel replaces the used one. The Paste
+  Stack goes when it is closed. A window with an unsaved edit stays.
+- **Why:** every window is a WebKit process of its own that grows with use
+  (the panel from about 25 to 80-100 MB) and does not shrink when hidden.
+  Before, Magpie used 208-246 MB when idle; now about 80 MB. The owner asked
+  for this on 2026-12-27.
+- **Cost:** a window that has to be made took 90-130 ms to appear on the
+  development Mac, against under 10 ms for a hidden one. That is still within
+  the brief's 150 ms.
+- A window is shown only once its page reports that it has its content, so it
+  never flashes empty.

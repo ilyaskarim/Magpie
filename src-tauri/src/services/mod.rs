@@ -1,7 +1,13 @@
 //! Use cases that combine ports. Cfg-free and Tauri-free.
 
 pub mod capture;
+pub mod files;
 pub mod paste;
+pub mod recognition;
+pub mod retention;
+pub mod settings;
+pub mod sound;
+pub mod stack;
 
 /// Now as Unix milliseconds UTC (AD-4).
 pub fn now_ms() -> i64 {

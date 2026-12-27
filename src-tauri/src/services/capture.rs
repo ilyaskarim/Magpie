@@ -1,13 +1,14 @@
-//! The capture loop (CAP-1): on every clipboard change, read the text and
-//! record it. Runs on its own thread under a supervisor (AD-11, AD-18).
+//! The capture loop (CAP-1): on every clipboard change, read everything that
+//! was copied and record it. Runs on its own thread under a supervisor (AD-11, AD-18).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::domain::error::CoreResult;
-use crate::domain::item::is_blank;
-use crate::domain::{CoreError, NewCapture, Recorded};
+use crate::domain::item::MAX_IMAGE_BYTES;
+use crate::domain::privacy::should_capture;
+use crate::domain::{ClipboardContent, CoreError, NewCapture, Recorded, Settings};
 use crate::ports::{ClipboardReader, ClipboardSequence, ClipboardWatch, Frontmost, Store};
 use crate::services::paste::OwnWrites;
 
@@ -17,13 +18,18 @@ pub fn lock<S: ?Sized>(store: &Mutex<S>) -> MutexGuard<'_, S> {
     store.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// How often one change is read again because the clipboard kept changing.
+const MAX_ATTEMPTS: usize = 3;
+
 /// Handles one clipboard change. Returns what was recorded, or `None` if the
-/// change was skipped (Magpie's own write, no text, or whitespace only).
+/// change was skipped (Magpie's own write, private, nothing worth keeping, or
+/// never still long enough to read).
 pub fn capture_once<C, F, S>(
     reader: &C,
     frontmost: &F,
     store: &Mutex<S>,
     own: &OwnWrites,
+    settings: &Settings,
     now: i64,
 ) -> CoreResult<Option<Recorded>>
 where
@@ -31,43 +37,84 @@ where
     F: Frontmost + ?Sized,
     S: Store + ?Sized,
 {
-    // Magpie's own paste-back writes are not captures (AD-7). Checked before
-    // any content is read ...
-    if own.is_own(reader.sequence()?) {
-        return Ok(None);
+    for _ in 0..MAX_ATTEMPTS {
+        // Magpie's own paste-back writes are not captures (AD-7).
+        let sequence = reader.sequence()?;
+        if own.is_own(sequence) {
+            return Ok(None);
+        }
+        let source_app = frontmost.app_name();
+        // The privacy filter decides before any content is read (AD-6).
+        if !allowed(reader, settings, source_app.as_deref())? {
+            return Ok(None);
+        }
+        let content = read_all(reader);
+        // Something else was copied while reading: what was read may mix two
+        // copies or be private. Drop it and judge the new state afresh.
+        if reader.sequence()? != sequence {
+            continue;
+        }
+        let Some(capture) = NewCapture::from_clipboard(content, source_app, now) else {
+            return Ok(None);
+        };
+        return lock(store).record(&capture).map(Some);
     }
-    // Formats come first so the privacy filter (AD-6, stage f) can decide
-    // before any content is read. An empty clipboard has nothing to keep.
-    if reader.formats()?.is_empty() {
-        return Ok(None);
-    }
-    // Stage b keeps plain text only; images, HTML and files come in stage e.
-    let Some(text) = reader.text()? else {
-        return Ok(None);
-    };
-    if is_blank(&text) {
-        return Ok(None);
-    }
-    // ... and again after, in case a paste-back write landed while reading.
-    if own.is_own(reader.sequence()?) {
-        return Ok(None);
-    }
-    // OS call before taking the lock (AD-11).
-    let source_app = frontmost.app_name();
-    let capture = NewCapture::text(text, source_app, now);
-    lock(store).record(&capture).map(Some)
+    Ok(None)
 }
 
-/// Watches the clipboard until the watcher returns, capturing each change and
-/// calling `notify` after every recorded one (AD-2).
+/// Whether the current clipboard state may be read. An empty clipboard has
+/// nothing to keep.
+fn allowed<C: ClipboardReader + ?Sized>(
+    reader: &C,
+    settings: &Settings,
+    source_app: Option<&str>,
+) -> CoreResult<bool> {
+    let formats = reader.formats()?;
+    Ok(!formats.is_empty()
+        && should_capture(
+            &formats,
+            reader.markers(&formats),
+            source_app,
+            settings.paused,
+            &settings.ignored_apps,
+        ))
+}
+
+/// Reads every representation; one that fails is left out.
+fn read_all<C: ClipboardReader + ?Sized>(reader: &C) -> ClipboardContent {
+    fn or_skip<T: Default>(result: CoreResult<T>) -> T {
+        result.unwrap_or_else(|e| {
+            eprintln!("capture: skipped one format: {e}");
+            T::default()
+        })
+    }
+    ClipboardContent {
+        text: or_skip(reader.text()),
+        html: or_skip(reader.html()),
+        image: or_skip(reader.image()).filter(|i| {
+            let fits = i.image.png.len() <= MAX_IMAGE_BYTES;
+            if !fits {
+                eprintln!("capture: skipped a picture that is too large");
+            }
+            fits
+        }),
+        files: or_skip(reader.files()),
+    }
+}
+
+/// Watches the clipboard until the watcher returns, capturing each change
+/// with the `settings` of that moment and calling `notify` after every
+/// recorded one (AD-2).
+#[allow(clippy::too_many_arguments)]
 pub fn watch<W, C, F, S>(
     watcher: &mut W,
     reader: &C,
     frontmost: &F,
     store: &Mutex<S>,
     own: &OwnWrites,
+    settings: &dyn Fn() -> Settings,
     now: &dyn Fn() -> i64,
-    notify: &dyn Fn(),
+    notify: &dyn Fn(&Recorded),
 ) -> CoreResult<()>
 where
     W: ClipboardWatch + ?Sized,
@@ -76,8 +123,8 @@ where
     S: Store + ?Sized,
 {
     watcher.watch(
-        &mut || match capture_once(reader, frontmost, store, own, now()) {
-            Ok(Some(_)) => notify(),
+        &mut || match capture_once(reader, frontmost, store, own, &settings(), now()) {
+            Ok(Some(recorded)) => notify(&recorded),
             Ok(None) => {}
             // Errors never contain clipboard contents.
             Err(e) => eprintln!("capture: {e}"),
@@ -134,9 +181,11 @@ pub fn supervise(mut run: impl FnMut() -> CoreResult<()>) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     use super::*;
+    use crate::domain::privacy::{CAN_INCLUDE_IN_HISTORY, Markers};
+    use crate::domain::{ClipboardImage, ItemContent, ItemKind, TargetApp};
     use crate::ports::clipboard::fakes::{FakeClipboard, FakeWatch};
     use crate::ports::frontmost::fakes::FakeFrontmost;
     use crate::ports::store::fakes::MemoryStore;
@@ -153,6 +202,7 @@ mod tests {
             &notes(),
             &store,
             &OwnWrites::default(),
+            &Settings::default(),
             10,
         )
         .unwrap()
@@ -170,14 +220,22 @@ mod tests {
     fn recopy_bumps_existing_item() {
         let store = Mutex::new(MemoryStore::default());
         let clip = FakeClipboard::with_text("hello");
-        let first = capture_once(&clip, &notes(), &store, &OwnWrites::default(), 10)
-            .unwrap()
-            .unwrap();
+        let first = capture_once(
+            &clip,
+            &notes(),
+            &store,
+            &OwnWrites::default(),
+            &Settings::default(),
+            10,
+        )
+        .unwrap()
+        .unwrap();
         capture_once(
             &FakeClipboard::with_text("other"),
             &notes(),
             &store,
             &OwnWrites::default(),
+            &Settings::default(),
             20,
         )
         .unwrap();
@@ -186,6 +244,7 @@ mod tests {
             &FakeFrontmost(None),
             &store,
             &OwnWrites::default(),
+            &Settings::default(),
             30,
         )
         .unwrap()
@@ -208,6 +267,7 @@ mod tests {
             &notes(),
             &store,
             &OwnWrites::default(),
+            &Settings::default(),
             1,
         )
         .unwrap();
@@ -215,27 +275,109 @@ mod tests {
         assert!(lock(&store).list_recent(10).unwrap().is_empty());
     }
 
+    fn capture_with(
+        clip: &FakeClipboard,
+        store: &Mutex<MemoryStore>,
+        settings: &Settings,
+        now: i64,
+    ) -> Option<Recorded> {
+        capture_once(clip, &notes(), store, &OwnWrites::default(), settings, now).unwrap()
+    }
+
     #[test]
-    fn non_text_is_skipped() {
+    fn empty_clipboard_is_skipped() {
         let store = Mutex::new(MemoryStore::default());
-        let r = capture_once(
-            &FakeClipboard::image_only(),
-            &notes(),
-            &store,
-            &OwnWrites::default(),
-            1,
-        )
-        .unwrap();
-        assert!(r.is_none());
-        let empty = capture_once(
-            &FakeClipboard::default(),
-            &notes(),
-            &store,
-            &OwnWrites::default(),
-            1,
-        )
-        .unwrap();
-        assert!(empty.is_none());
+        let clip = FakeClipboard::default();
+        assert!(capture_with(&clip, &store, &Settings::default(), 1).is_none());
+        assert!(lock(&store).list_recent(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn every_representation_is_stored() {
+        let store = Mutex::new(MemoryStore::default());
+        let clip = FakeClipboard {
+            text: Some("chart".into()),
+            html: Some("<img src=x>".into()),
+            ..FakeClipboard::with_image([1, 2, 3, 4])
+        };
+        let r = capture_with(&clip, &store, &Settings::default(), 1).unwrap();
+        let item = lock(&store).list_recent(1).unwrap().remove(0);
+        assert_eq!(item.kind, ItemKind::Image);
+        let content = lock(&store).get_content(&r.id).unwrap();
+        assert_eq!(content.text.as_deref(), Some("chart"));
+        assert_eq!(content.html.as_deref(), Some("<img src=x>"));
+        assert!(content.image.is_some());
+    }
+
+    #[test]
+    fn same_image_html_or_files_again_is_one_pinned_item() {
+        let html = FakeClipboard {
+            html: Some("<b>x</b>".into()),
+            ..FakeClipboard::with_text("x")
+        };
+        let files = FakeClipboard {
+            files: vec!["/tmp/a".into()],
+            ..FakeClipboard::with_text("a")
+        };
+        for clip in [FakeClipboard::with_image([9; 4]), html, files] {
+            let store = Mutex::new(MemoryStore::default());
+            let settings = Settings::default();
+            let first = capture_with(&clip, &store, &settings, 1).unwrap();
+            lock(&store).set_pinned(&first.id, true).unwrap();
+            capture_with(&FakeClipboard::with_text("between"), &store, &settings, 2);
+            let again = capture_with(&clip, &store, &settings, 3).unwrap();
+            assert!(!again.inserted);
+            let items = lock(&store).list_recent(10).unwrap();
+            assert_eq!(items.len(), 2);
+            assert_eq!(items[0].id, first.id);
+            assert!(items[0].pinned);
+        }
+    }
+
+    #[test]
+    fn unreadable_representation_is_skipped() {
+        let store = Mutex::new(MemoryStore::default());
+        let mut clip = FakeClipboard {
+            text: Some("still here".into()),
+            image_fails: true,
+            ..FakeClipboard::with_image([1; 4])
+        };
+        capture_with(&clip, &store, &Settings::default(), 1).unwrap();
+        let item = lock(&store).list_recent(1).unwrap().remove(0);
+        assert_eq!(item.kind, ItemKind::Text);
+        // Nothing readable: nothing recorded.
+        clip.text = None;
+        assert!(capture_with(&clip, &store, &Settings::default(), 2).is_none());
+    }
+
+    #[test]
+    fn private_copies_are_never_read_or_stored() {
+        let store = Mutex::new(MemoryStore::default());
+        let plain = Settings::default();
+        let paused = Settings {
+            paused: true,
+            ..Settings::default()
+        };
+        let ignoring = Settings {
+            ignored_apps: vec!["NOTES".into()],
+            ..Settings::default()
+        };
+        let mut concealed = FakeClipboard::with_text("secret");
+        concealed
+            .formats
+            .push("org.nspasteboard.ConcealedType".into());
+        let mut excluded = FakeClipboard::with_text("secret");
+        excluded.formats.push(CAN_INCLUDE_IN_HISTORY.into());
+        excluded.markers.can_include_in_history = Some(0);
+        for (clip, settings) in [
+            (concealed, &plain),
+            (excluded, &plain),
+            (FakeClipboard::with_text("secret"), &paused),
+            (FakeClipboard::with_text("secret"), &ignoring),
+        ] {
+            assert!(capture_with(&clip, &store, settings, 1).is_none());
+            assert_eq!(clip.content_reads.get(), 0, "content was read");
+        }
         assert!(lock(&store).list_recent(10).unwrap().is_empty());
     }
 
@@ -246,7 +388,17 @@ mod tests {
             fail: true,
             ..FakeClipboard::with_text("x")
         };
-        assert!(capture_once(&clip, &notes(), &store, &OwnWrites::default(), 1).is_err());
+        assert!(
+            capture_once(
+                &clip,
+                &notes(),
+                &store,
+                &OwnWrites::default(),
+                &Settings::default(),
+                1
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -259,8 +411,9 @@ mod tests {
             &notes(),
             &store,
             &OwnWrites::default(),
+            &Settings::default,
             &|| 5,
-            &|| notified.set(notified.get() + 1),
+            &|_| notified.set(notified.get() + 1),
         )
         .unwrap();
         // Three changes of the same text: one row, bumped, each one notifies.
@@ -274,8 +427,9 @@ mod tests {
             &notes(),
             &store,
             &OwnWrites::default(),
+            &Settings::default,
             &|| 6,
-            &|| skipped.set(skipped.get() + 1),
+            &|_| skipped.set(skipped.get() + 1),
         )
         .unwrap();
         assert_eq!(skipped.get(), 0);
@@ -290,7 +444,7 @@ mod tests {
         for seq in [2, 3] {
             clip.seq.set(seq);
             assert!(
-                capture_once(&clip, &notes(), &store, &own, 1)
+                capture_once(&clip, &notes(), &store, &own, &Settings::default(), 1)
                     .unwrap()
                     .is_none()
             );
@@ -298,7 +452,7 @@ mod tests {
         assert!(lock(&store).list_recent(10).unwrap().is_empty());
         clip.seq.set(4);
         assert!(
-            capture_once(&clip, &notes(), &store, &own, 2)
+            capture_once(&clip, &notes(), &store, &own, &Settings::default(), 2)
                 .unwrap()
                 .is_some()
         );
@@ -315,6 +469,18 @@ mod tests {
         impl ClipboardReader for Racy {
             fn formats(&self) -> CoreResult<Vec<String>> {
                 self.inner.formats()
+            }
+            fn markers(&self, formats: &[String]) -> Markers {
+                self.inner.markers(formats)
+            }
+            fn html(&self) -> CoreResult<Option<String>> {
+                self.inner.html()
+            }
+            fn image(&self) -> CoreResult<Option<ClipboardImage>> {
+                self.inner.image()
+            }
+            fn files(&self) -> CoreResult<Vec<String>> {
+                self.inner.files()
             }
             fn text(&self) -> CoreResult<Option<String>> {
                 // Magpie writes now.
@@ -335,11 +501,133 @@ mod tests {
         };
         let store = Mutex::new(MemoryStore::default());
         assert!(
-            capture_once(&racy, &notes(), &store, &own, 1)
+            capture_once(&racy, &notes(), &store, &own, &Settings::default(), 1)
                 .unwrap()
                 .is_none()
         );
         assert!(lock(&store).list_recent(10).unwrap().is_empty());
+    }
+
+    /// Each time its text has been read, the next `(app, clipboard)` is
+    /// copied, before the other representations are read.
+    struct Changing {
+        states: RefCell<Vec<(&'static str, FakeClipboard)>>,
+        seq: Cell<i64>,
+    }
+
+    impl Changing {
+        fn new(states: Vec<(&'static str, FakeClipboard)>) -> Self {
+            Self {
+                states: RefCell::new(states),
+                seq: Cell::new(1),
+            }
+        }
+
+        fn with<T>(&self, f: impl FnOnce(&FakeClipboard) -> T) -> T {
+            f(&self.states.borrow()[0].1)
+        }
+
+        fn capture(&self, settings: &Settings) -> Vec<ItemContent> {
+            let store = Mutex::new(MemoryStore::default());
+            capture_once(self, self, &store, &OwnWrites::default(), settings, 1).unwrap();
+            let store = lock(&store);
+            let items = store.list_recent(10).unwrap();
+            items
+                .iter()
+                .map(|i| store.get_content(&i.id).unwrap())
+                .collect()
+        }
+    }
+
+    impl ClipboardReader for Changing {
+        fn formats(&self) -> CoreResult<Vec<String>> {
+            self.with(|c| c.formats())
+        }
+        fn markers(&self, formats: &[String]) -> Markers {
+            self.with(|c| c.markers(formats))
+        }
+        fn text(&self) -> CoreResult<Option<String>> {
+            let text = self.with(|c| c.text());
+            if self.states.borrow().len() > 1 {
+                self.states.borrow_mut().remove(0);
+                self.seq.set(self.seq.get() + 1);
+            }
+            text
+        }
+        fn html(&self) -> CoreResult<Option<String>> {
+            self.with(|c| c.html())
+        }
+        fn image(&self) -> CoreResult<Option<ClipboardImage>> {
+            self.with(|c| c.image())
+        }
+        fn files(&self) -> CoreResult<Vec<String>> {
+            self.with(|c| c.files())
+        }
+    }
+
+    impl ClipboardSequence for Changing {
+        fn sequence(&self) -> CoreResult<Option<i64>> {
+            Ok(Some(self.seq.get()))
+        }
+    }
+
+    impl Frontmost for Changing {
+        fn app_name(&self) -> Option<String> {
+            Some(self.states.borrow()[0].0.into())
+        }
+        fn app(&self) -> Option<TargetApp> {
+            None
+        }
+    }
+
+    #[test]
+    fn private_copy_during_read_stores_nothing() {
+        let mut concealed = FakeClipboard::with_text("secret");
+        concealed
+            .formats
+            .push("org.nspasteboard.ConcealedType".into());
+        let clip = Changing::new(vec![
+            ("Notes", FakeClipboard::with_text("old")),
+            ("Notes", concealed),
+        ]);
+        assert!(clip.capture(&Settings::default()).is_empty());
+
+        let ignoring = Settings {
+            ignored_apps: vec!["Vault".into()],
+            ..Settings::default()
+        };
+        let clip = Changing::new(vec![
+            ("Notes", FakeClipboard::with_text("old")),
+            ("Vault", FakeClipboard::with_text("secret")),
+        ]);
+        assert!(clip.capture(&ignoring).is_empty());
+    }
+
+    #[test]
+    fn ordinary_copy_during_read_is_stored_alone() {
+        let new = FakeClipboard {
+            html: Some("<b>new</b>".into()),
+            ..FakeClipboard::with_text("new")
+        };
+        let clip = Changing::new(vec![
+            ("Notes", FakeClipboard::with_text("old")),
+            ("Mail", new),
+        ]);
+        let stored = clip.capture(&Settings::default());
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].text.as_deref(), Some("new"));
+        assert_eq!(stored[0].html.as_deref(), Some("<b>new</b>"));
+    }
+
+    #[test]
+    fn clipboard_that_never_settles_stores_nothing() {
+        let states = |n: usize| {
+            let copy = |i: usize| ("Notes", FakeClipboard::with_text(&format!("copy {i}")));
+            Changing::new((0..n).map(copy).collect())
+        };
+        let settings = Settings::default();
+        assert_eq!(states(MAX_ATTEMPTS).capture(&settings).len(), 1);
+        assert!(states(MAX_ATTEMPTS + 1).capture(&settings).is_empty());
     }
 
     #[test]
@@ -373,6 +661,7 @@ mod tests {
             &notes(),
             &*store,
             &OwnWrites::default(),
+            &Settings::default(),
             1,
         )
         .unwrap();

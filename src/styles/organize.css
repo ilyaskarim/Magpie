@@ -1,0 +1,61 @@
+/* Named lists, names of items and the editor. */
+.view-tabs { position: relative; display: flex; align-items: center; min-width: 0; }
+.view-tabs-scroll { display: flex; align-items: center; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
+.view-tabs-scroll::-webkit-scrollbar { display: none; }
+.view-tabs .view-button { flex: none; max-width: 160px; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-tabs .icon-button { display: flex; align-items: center; justify-content: center; width: 28px; padding: 0; }
+.preview-bar .view-tabs { flex: 0 1 auto; max-width: 520px; }
+.preview-bar .search { flex: none; width: 240px; }
+.preview-bar .filter-button { flex: none; }
+.list-window .view-tabs { flex: none; padding: 0 12px 8px; }
+.list-window .view-tabs-scroll { flex: 1; }
+
+.name-input { position: relative; flex: none; display: flex; }
+.name-input input {
+  width: 130px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+.name-input input[aria-invalid="true"] { border-color: var(--danger); }
+.name-input [role="alert"] { align-self: center; padding: 0 8px; font-size: 12px; color: var(--danger); white-space: nowrap; }
+
+.preview-bar .list-menu, .view-tabs .list-menu { top: 36px; right: 0; left: auto; width: 240px; }
+.list-picker { max-height: 148px; overflow-y: auto; }
+.preview-window .list-picker { bottom: 6px; top: auto; }
+.list-window .list-picker { top: 64px; max-height: 320px; }
+.list-picker .name-input { flex-wrap: wrap; }
+.list-picker .name-input input { width: 100%; }
+.list-picker .name-input [role="alert"], .list-picker p { margin: 0; padding: 6px 10px; font-size: 12px; color: var(--danger); white-space: normal; }
+
+.item-name { display: block; overflow: hidden; font-size: 14px; font-weight: 700; color: var(--accent); text-overflow: ellipsis; white-space: nowrap; }
+.card-content { display: flex; flex-direction: column; }
+.card-content > .item-name { flex: none; padding: 7px 12px 0; }
+.card-content > .item-name + * { padding-top: 2px; }
+.card-content > :last-child { flex: 1; min-height: 0; }
+
+.missing { font-size: 12px; font-weight: 600; color: var(--danger); }
+.file-thumb.large { position: relative; }
+.file-thumb.large .missing { position: absolute; bottom: 6px; left: 8px; padding: 2px 8px; border-radius: 6px; background: var(--bg); }
+.row .file-thumb { display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; }
+.card-files .file-thumb:has(.missing) { display: flex; width: auto; gap: 6px; }
+
+.editor { flex: 1; display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 792px; min-height: 0; margin: 0 auto; padding: 18px 16px 14px; }
+.editor label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.editor :is(input, textarea) { padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--fg); font: inherit; font-size: 15px; }
+.editor input { height: 38px; }
+.editor-text { flex: 1; min-height: 0; }
+.editor textarea { flex: 1; min-height: 0; padding: 12px; line-height: 1.5; resize: none; }
+.editor :is(input, textarea):focus { border-color: var(--accent); outline: 1px solid var(--accent); }
+.editor footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.editor footer > span { flex: 1; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.editor footer > .error-text { color: var(--danger); }
+.list-window .editor footer > span { flex-basis: 100%; }
+.editor .pill:disabled { opacity: .5; cursor: default; }
+.preview-window .editor { border-bottom: 0; }
+.preview-window [inert] { opacity: .55; }
