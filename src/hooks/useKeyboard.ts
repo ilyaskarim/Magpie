@@ -30,8 +30,14 @@ export function useKeyboard({ history, paste, browsing }: Options) {
       if (e.isComposing) return;
       if (e.key === "Escape") {
         e.preventDefault();
-        paste.cancelReturn();
         history.cancelEnter();
+        // The notice asks for esc and then a paste by hand, so the other app
+        // must be in front.
+        if (paste.notice?.offerPermission) {
+          paste.returnNow();
+          return;
+        }
+        paste.cancelReturn();
         hideWindow().catch(console.error);
         return;
       }

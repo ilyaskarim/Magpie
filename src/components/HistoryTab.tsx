@@ -74,7 +74,7 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
           <span>{paste.notice.text}</span>
           {paste.notice.offerPermission && (
             <button type="button" className="link" onClick={paste.explainPermission}>
-              Automate…
+              Fix…
             </button>
           )}
         </div>

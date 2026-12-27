@@ -74,6 +74,18 @@ History is stored in SQLite, with images as files next to it, under the app's lo
 npm run tauri build
 ```
 
+To build and install it on your own Mac:
+
+```sh
+scripts/install-macos.sh
+```
+
+This replaces `/Applications/Magpie.app` and keeps your history. The first
+run creates a self-signed certificate, "Magpie Local Signing", in your login
+keychain and signs every build with it, so the Accessibility permission
+survives updates. When macOS asks to use the key, choose *Always Allow*. The
+certificate is for this Mac only, not for distributing the app.
+
 The installer or app bundle is written to `src-tauri/target/release/bundle/`.
 
 ## Tests

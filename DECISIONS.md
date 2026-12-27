@@ -277,3 +277,22 @@ ones where a reasonable person might have chosen differently:
 - **Why:** nothing copied can run, load or style anything, and no
   dependency is needed. Colours and fonts are lost in the preview only;
   pasting gives back the original.
+
+### A blocked paste stays on screen
+
+- **Chosen:** when macOS has not granted Accessibility, the notice no longer
+  goes away after 1.5 s. It stays with a "Fix…" button, and Esc returns to
+  the previous app so that ⌘V works there. This replaces the timed return
+  above for that case only; without a saved app the timer stays.
+- **Why:** the owner missed the short notice and saw only a paste that did
+  nothing. The fix also explains the entry of an older version, which looks
+  switched on but does not count.
+
+### Local installs are signed with a self-signed certificate
+
+- **Chosen:** `scripts/install-macos.sh` signs with a certificate it creates
+  once in the login keychain. `tauri.conf.json` is unchanged.
+- **Alternatives:** ad hoc signing; an Apple Developer ID.
+- **Why:** macOS ties the permission to the signature, and an ad hoc one
+  changes with every build. A Developer ID is needed to distribute the app,
+  not to use it on one Mac.

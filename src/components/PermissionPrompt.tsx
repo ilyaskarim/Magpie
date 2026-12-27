@@ -27,8 +27,7 @@ export function PermissionPrompt({ asked, onDone }: Props) {
     setError(null);
     try {
       // The system prompt (which has its own "Open System Settings" button)
-      // the first time; macOS shows it only once, so afterwards go straight
-      // to the pane.
+      // the first time; afterwards go straight to the pane.
       if (asked) {
         await openAccessibilitySettings();
       } else {
@@ -61,6 +60,12 @@ export function PermissionPrompt({ asked, onDone }: Props) {
           Allow Accessibility and {name} pastes straight into the app you were using. Without it,{" "}
           {name} copies the item and you press ⌘V yourself.
         </p>
+        {asked && (
+          <p>
+            Already on? Select {name} in the list, remove it with the − button and add it again. It
+            may belong to an older version.
+          </p>
+        )}
         {error && (
           <p className="error-text" role="alert">
             {error}

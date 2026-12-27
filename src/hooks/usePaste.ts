@@ -53,15 +53,16 @@ export function usePaste(onActionError: (message: string | null) => void) {
       onActionError(null);
       setNotice(null);
       const text = `Copied. Press ${commandKey("V")} to paste.`;
+      const blocked = `Copied, but macOS blocked the paste. Press esc, then ${commandKey("V")}.`;
       try {
         const out = await pasteItem(id);
         if (out.outcome !== "copiedOnly") return;
-        if (out.reason === "notTrusted" || out.reason === "noTarget") {
+        if (out.reason === "notTrusted" && perm?.applies) {
+          // Stays until the user acts: it is easy to miss and can be fixed.
+          setNotice({ text: blocked, offerPermission: true });
+        } else if (out.reason === "notTrusted" || out.reason === "noTarget") {
           // The window is still open: say so now, then give focus back.
-          setNotice({
-            text,
-            offerPermission: !!perm?.applies && out.reason === "notTrusted",
-          });
+          setNotice({ text, offerPermission: false });
           returnTimer.current = window.setTimeout(() => {
             returnTimer.current = null;
             returnToPreviousApp().catch((err) => onActionError(String(err)));
@@ -79,6 +80,13 @@ export function usePaste(onActionError: (message: string | null) => void) {
     },
     [perm, cancelReturn, onActionError],
   );
+
+  /** Closes the window and puts the app it was opened from in front again. */
+  const returnNow = useCallback(() => {
+    cancelReturn();
+    setNotice(null);
+    returnToPreviousApp().catch((err) => onActionError(String(err)));
+  }, [cancelReturn, onActionError]);
 
   /** Call each time the window is shown. */
   const windowShown = useCallback(() => {
@@ -118,6 +126,7 @@ export function usePaste(onActionError: (message: string | null) => void) {
     explainPermission,
     permissionAnswered,
     cancelReturn,
+    returnNow,
     windowShown,
   };
 }

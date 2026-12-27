@@ -50,7 +50,7 @@ function Status({ magpie }: { magpie: Magpie }) {
           </span>
           {paste.notice.offerPermission && (
             <button type="button" className="link" onClick={paste.explainPermission}>
-              Paste automatically…
+              Fix…
             </button>
           )}
         </>

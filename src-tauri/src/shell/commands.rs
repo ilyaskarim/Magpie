@@ -316,6 +316,8 @@ fn open_accessibility_settings_impl<P: Paster + ?Sized>(
     state: &AppState,
     paster: &P,
 ) -> AppResult<()> {
+    // Puts Magpie in the list if it is not there, so it can be turned on.
+    paster.request_trust();
     paster.open_trust_settings()?;
     // Only once the pane actually opened.
     mark_asked_or_log(state);
@@ -719,7 +721,9 @@ mod tests {
         assert!(err.contains("Paste-back error"), "{err}");
         assert!(!accessibility_status_impl(&state, &paster).asked);
 
+        let requests = paster.trust_requests.get();
         open_accessibility_settings_impl(&state, &paster).unwrap();
+        assert_eq!(paster.trust_requests.get(), requests + 1, "adds Magpie");
         assert!(accessibility_status_impl(&state, &paster).asked);
 
         let json = serde_json::to_value(accessibility_status_impl(&state, &FakePaster::granted()))
