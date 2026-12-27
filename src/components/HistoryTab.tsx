@@ -1,4 +1,5 @@
 import { useAppName } from "../appName";
+import { useViewSwitch } from "../hooks/useViewSwitch";
 import type { Magpie } from "../hooks/useMagpie";
 import { BirdMenu } from "./BirdMenu";
 import { EmptyState } from "./EmptyState";
@@ -12,6 +13,7 @@ import { SearchBox } from "./SearchBox";
 export function HistoryTab({ magpie }: { magpie: Magpie }) {
   const { history, paste, paused, error, fatal } = magpie;
   const { items } = history;
+  const listRef = useViewSwitch(history);
   return (
     <>
       <h1 className="visually-hidden">{useAppName()} history</h1>
@@ -49,7 +51,7 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
           />
         )}
         {items.length > 0 && (
-          <div id={LISTBOX_ID} role="listbox" aria-label="Clipboard history">
+          <div id={LISTBOX_ID} ref={listRef} role="listbox" aria-label="Clipboard history">
             {items.map((item) => (
               <ListItem
                 key={item.id}

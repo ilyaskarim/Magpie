@@ -137,6 +137,7 @@ export interface Settings {
   /** For the backend, e.g. "CmdOrCtrl+Shift+V". */
   shortcut: string;
   launchAtLogin: boolean;
+  animations: boolean;
   paused: boolean;
   copySound: SoundName;
   pasteSound: SoundName;

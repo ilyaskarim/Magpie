@@ -416,6 +416,7 @@ impl From<Settings> for SettingsDto {
 pub struct SettingsPatch {
     shortcut: Option<String>,
     launch_at_login: Option<bool>,
+    animations: Option<bool>,
     paused: Option<bool>,
     copy_sound: Option<SoundName>,
     paste_sound: Option<SoundName>,
@@ -434,6 +435,7 @@ impl SettingsPatch {
         }
         set(&mut s.shortcut, self.shortcut);
         set(&mut s.launch_at_login, self.launch_at_login);
+        set(&mut s.animations, self.animations);
         set(&mut s.paused, self.paused);
         set(&mut s.copy_sound, self.copy_sound);
         set(&mut s.paste_sound, self.paste_sound);
@@ -651,10 +653,12 @@ mod tests {
         );
 
         let patch: SettingsPatch =
-            serde_json::from_str(r#"{"maxItems":10,"pasteSound":"None"}"#).unwrap();
+            serde_json::from_str(r#"{"maxItems":10,"pasteSound":"None","animations":false}"#)
+                .unwrap();
         let mut settings = Settings::default();
         patch.apply(&mut settings);
         assert_eq!(settings.max_items, 10);
+        assert!(!settings.animations);
         assert_eq!(settings.paste_sound, SoundName::None);
         assert_eq!(settings.max_age_days, 90, "the rest is untouched");
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"typo":1}"#).is_err());

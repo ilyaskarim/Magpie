@@ -30,6 +30,13 @@ export function SettingsTab({ settings }: { settings: SettingsView | null }) {
                 onChange={(capture) => void save({ paused: !capture })}
               />
             </Row>
+            <Row label="Animations">
+              <Switch
+                label="Animations"
+                on={settings.animations}
+                onChange={(animations) => void save({ animations })}
+              />
+            </Row>
             <ErrorRow error={error} />
           </section>
           <SoundSettings settings={settings} />

@@ -42,7 +42,7 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  width: 190px;
+  width: 232px; /* five fill the panel; the same whether selected or not */
   height: 140px;
   overflow: hidden;
   border: 2px solid var(--line);
@@ -50,10 +50,9 @@
   background: var(--field);
   cursor: pointer;
 }
-.card.selected { width: 420px; border-color: var(--accent); }
+.card.selected { border-color: var(--accent); }
 .card-content { flex: 1; min-height: 0; overflow: hidden; }
 .card-text { padding: 8px 12px; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
-.selected .card-text { padding: 10px 14px; font-size: 16px; }
 .card-file { display: flex; flex-direction: column; height: 100%; }
 .card-file > span {
   flex: none;

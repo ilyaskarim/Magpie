@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onWindowShown, setPaused, startupError, type ShownView } from "../api";
+import { setAnimations } from "../motion";
 import { useHistory } from "./useHistory";
 import { useKeyboard } from "./useKeyboard";
 import { usePaste } from "./usePaste";
@@ -20,6 +21,8 @@ export function useMagpie(browsing: boolean, onShown?: (view: ShownView) => void
   const paste = usePaste(setActionError);
   const settings = useSettings();
   const paused = settings?.paused ?? false;
+  const animations = settings?.animations ?? false;
+  useEffect(() => setAnimations(animations), [animations]);
   useKeyboard({ history, paste, browsing });
 
   const togglePaused = useCallback(() => {

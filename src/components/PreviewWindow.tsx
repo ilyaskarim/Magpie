@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useAppName } from "../appName";
 import { useMagpie, type Magpie } from "../hooks/useMagpie";
+import { useViewSwitch } from "../hooks/useViewSwitch";
+import { moves } from "../motion";
 import { commandKey } from "../platform";
 import { BirdMenu } from "./BirdMenu";
 import { EmptyState } from "./EmptyState";
@@ -65,6 +67,8 @@ export function PreviewWindow() {
   const magpie = useMagpie(true);
   const { history, paste, fatal } = magpie;
   const stripRef = useRef<HTMLDivElement>(null);
+  const cardsRef = useViewSwitch(history);
+  const lastReset = useRef(-1);
 
   // Keeps one card visible before the selected one. The first card stays next
   // to the permission prompt if both fit.
@@ -74,9 +78,13 @@ export function PreviewWindow() {
     const card = strip?.querySelector<HTMLElement>("[aria-selected=true]");
     if (!strip || !card) return;
     const before = card.previousElementSibling as HTMLElement | null;
-    strip.scrollLeft = before
+    const left = before
       ? before.offsetLeft - EDGE
       : card.offsetLeft + card.offsetWidth - strip.clientWidth;
+    // Glides between cards; a new list or a reopened panel starts in place.
+    const glide = resets === lastReset.current && moves();
+    lastReset.current = resets;
+    strip.scrollTo({ left: Math.max(0, left), behavior: glide ? "smooth" : "instant" });
   }, [selectedId, resets]);
 
   return (
@@ -122,6 +130,7 @@ export function PreviewWindow() {
         {items.length > 0 && (
           <div
             id={LISTBOX_ID}
+            ref={cardsRef}
             className="cards"
             role="listbox"
             aria-label="Clipboard history"

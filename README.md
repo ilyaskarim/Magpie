@@ -51,7 +51,7 @@ in the menu bar (macOS) or the system tray (Windows).
   pinned items, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> pins.
 - **Dismiss a window:** <kbd>Esc</kbd>, or click anywhere else.
 
-The shortcut, sounds, limits, ignored apps and launch at login are in the
+The shortcut, sounds, animations, limits, ignored apps and launch at login are in the
 Settings tab of the list. Ignoring apps does not work on Windows yet: Magpie
 cannot tell there which app a copy came from.
 

@@ -311,3 +311,12 @@ ones where a reasonable person might have chosen differently:
   `base64`; all permissive.
 - **Limits:** a file that was moved or deleted shows its name only, and so
   do all files on Windows for now.
+
+### All cards are equally wide, and switching is animated
+
+- **Chosen:** every card is 232 px wide, so five fill the panel; the approved
+  design widened the selected one to 420 px. The strip glides to the next
+  card, colours fade, and All/Pinned slides in. Settings > Animations turns
+  this off (on by default), and "Reduce motion" in the system always wins.
+- **Why:** the owner found the changing width distracting. Reopening the
+  panel and searching stay instant, so nothing delays a paste.

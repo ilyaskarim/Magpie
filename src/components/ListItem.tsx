@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { moves } from "../motion";
 import { relativeTime } from "../time";
 import { FileThumbnail } from "./FileThumbnail";
 import { Highlight } from "./Highlight";
@@ -14,8 +15,12 @@ interface Props extends ItemProps {
 /** One row of the list; the selected one shows more text and its actions. */
 export function ListItem({ item, selected, resets, query, now, onPaste, onPin }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const lastReset = useRef(-1);
   useEffect(() => {
-    if (selected) ref.current?.scrollIntoView({ block: "nearest" });
+    const glide = resets === lastReset.current && moves();
+    lastReset.current = resets;
+    if (!selected) return;
+    ref.current?.scrollIntoView({ block: "nearest", behavior: glide ? "smooth" : "instant" });
   }, [selected, resets]);
 
   const when = relativeTime(item.lastCopiedAt, now);

@@ -15,6 +15,8 @@ pub struct Settings {
     /// Opens the preview panel, e.g. `CmdOrCtrl+Shift+V`.
     pub shortcut: String,
     pub launch_at_login: bool,
+    /// Movement when switching items and views.
+    pub animations: bool,
     pub paused: bool,
     pub copy_sound: SoundName,
     pub paste_sound: SoundName,
@@ -32,6 +34,7 @@ impl Default for Settings {
         Self {
             shortcut: DEFAULT_SHORTCUT.into(),
             launch_at_login: false,
+            animations: true,
             paused: false,
             copy_sound: SoundName::Chirp,
             paste_sound: SoundName::Chirp,
@@ -113,6 +116,7 @@ mod tests {
             (SoundName::Chirp, SoundName::Chirp)
         );
         assert!(!s.paused && !s.launch_at_login && s.ignored_apps.is_empty());
+        assert!(s.animations);
     }
 
     #[test]
@@ -161,6 +165,10 @@ mod tests {
         let partial = Settings::from_json(r#"{"maxItems":7}"#, true).unwrap();
         assert_eq!(partial.max_items, 7);
         assert_eq!(partial.max_age_days, 90);
+        assert!(
+            partial.animations,
+            "on for settings saved before it existed"
+        );
     }
 
     #[test]
