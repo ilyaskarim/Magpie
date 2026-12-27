@@ -4,9 +4,9 @@ use std::cell::RefCell;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{AnyThread, MainThreadMarker, msg_send};
+use objc2::{AnyThread, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{NSColor, NSSound, NSWindow};
-use objc2_foundation::NSData;
+use objc2_foundation::{NSData, NSNumber, ns_string};
 
 use crate::domain::CoreError;
 use crate::domain::error::CoreResult;
@@ -43,6 +43,38 @@ fn start(wav: Vec<u8>) -> CoreResult<()> {
         playing.push(sound);
     });
     Ok(())
+}
+
+/// Takes the full-screen and picture-in-picture buttons off videos. Both take
+/// a video out of the window, which closes the preview it is in once it loses
+/// the focus.
+pub fn keep_videos_inside<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let changed = window.with_webview(|webview| {
+        // SAFETY: on macOS `inner` is this window's live WKWebView, and the
+        // closure runs on the main thread. The setter is checked for, as it
+        // is newer than the oldest macOS.
+        unsafe {
+            let Some(view) = webview.inner().cast::<AnyObject>().as_ref() else {
+                return;
+            };
+            let configuration: Retained<AnyObject> = msg_send![view, configuration];
+            let preferences: Retained<AnyObject> = msg_send![&configuration, preferences];
+            let setter = sel!(setElementFullscreenEnabled:);
+            let has_it: bool = msg_send![&preferences, respondsToSelector: setter];
+            if has_it {
+                let _: () = msg_send![&preferences, setElementFullscreenEnabled: false];
+            }
+            // Has no public setter; the web view library sets the same key.
+            let _: () = msg_send![
+                &preferences,
+                setValue: &*NSNumber::new_bool(false),
+                forKey: ns_string!("allowsPictureInPictureMediaPlayback"),
+            ];
+        }
+    });
+    if let Err(e) = changed {
+        eprintln!("could not keep videos in the window: {e}");
+    }
 }
 
 /// Clips a borderless window to rounded corners through its content view's

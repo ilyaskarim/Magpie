@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, WebviewWindowBu
 use super::state::AppState;
 use super::window::{self, LIST, PREVIEW, View};
 use super::{EVENT_WINDOW_IDLE, stack};
-use crate::adapters::round_corners;
+use crate::adapters::{keep_videos_inside, round_corners};
 use crate::services::capture::lock;
 
 /// Opening a window again within this time is instant.
@@ -135,6 +135,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<(), String> {
     let made = WebviewWindowBuilder::from_config(app, config)
         .and_then(WebviewWindowBuilder::build)
         .map_err(failed)?;
+    keep_videos_inside(&made);
     let corner = window::corner(label);
     app.run_on_main_thread(move || round_corners(&made, corner))
         .map_err(failed)

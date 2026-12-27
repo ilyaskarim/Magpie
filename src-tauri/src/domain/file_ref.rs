@@ -25,6 +25,18 @@ pub enum FileState {
     Offline,
 }
 
+/// Whether the file's name says it is a video a web view may be able to play.
+pub fn is_video(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            ["mp4", "m4v", "mov", "webm"]
+                .iter()
+                .any(|known| e.eq_ignore_ascii_case(known))
+        })
+}
+
 /// The folder that is there only while the file's disk or server is
 /// connected, or `None` for the startup disk.
 pub fn removable_root(path: &str) -> Option<String> {
@@ -49,6 +61,12 @@ pub fn removable_root(path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn videos_are_known_by_name() {
+        assert!(is_video("/Users/me/a.b.mp4") && is_video("/a.MOV"));
+        assert!(!is_video("/a.mp4.txt") && !is_video("/mp4") && !is_video("/a.avi"));
+    }
 
     #[test]
     fn removable_roots() {

@@ -348,6 +348,18 @@ ones where a reasonable person might have chosen differently:
   window upwards. This reverses the Perch spec, which left ⌘1 to ⌘9 out; the
   owner approved it on 2026-12-27. The list window has no large preview.
 
+### Videos play in the large preview
+
+- **Chosen:** a copied mp4, m4v, mov or webm file gets the web view's own
+  player. The UI asks by item and position; the backend finds the file and
+  only then allows the asset protocol to read that one file, until Magpie
+  quits. A video that cannot be played keeps its Quick Look picture.
+- **Alternatives:** playing on its own, as Quick Look does, which would be
+  loud by surprise; opening the video in another app.
+- **Limits:** no full screen or picture in picture, because the preview
+  closes when its window loses the focus. Space closes the preview, as for
+  other items; it does not pause.
+
 ### Links and colours are decided when an item is stored
 
 - **Chosen:** a `flavor` column next to `kind`, for text that is exactly one

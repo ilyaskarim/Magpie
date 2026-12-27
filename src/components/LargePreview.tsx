@@ -1,10 +1,9 @@
 import { itemText, type ItemSummary } from "../api";
 import { useWhenVisible } from "../hooks/useWhenVisible";
 import { relativeTime } from "../time";
-import { FileThumbnail } from "./FileThumbnail";
 import { Swatch } from "./FlavoredText";
 import { HtmlPreview } from "./HtmlPreview";
-import { LineIcon } from "./icons";
+import { LargeFile } from "./LargeFile";
 
 /** The item's whole text; its label until that is loaded. */
 function FullText({ item }: { item: ItemSummary }) {
@@ -36,16 +35,14 @@ function LargeContent({ item, visits }: { item: ItemSummary; visits: number }) {
       return (
         <div className="large-files">
           {item.fileNames.map((name, i) => (
-            <figure key={i}>
-              <FileThumbnail
-                itemId={item.id}
-                index={i}
-                visits={visits}
-                size={item.fileCount === 1 ? "full" : "card"}
-                fallback={<LineIcon name="file" size={48} />}
-              />
-              <figcaption>{name}</figcaption>
-            </figure>
+            <LargeFile
+              key={i}
+              itemId={item.id}
+              index={i}
+              name={name}
+              visits={visits}
+              alone={item.fileCount === 1}
+            />
           ))}
         </div>
       );

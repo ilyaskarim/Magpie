@@ -45,6 +45,7 @@ pub fn run() {
             commands::source_apps,
             commands::item_html,
             commands::file_thumbnail,
+            commands::file_video,
             commands::get_settings,
             commands::update_settings,
             commands::set_paused,

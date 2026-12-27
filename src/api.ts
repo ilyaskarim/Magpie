@@ -98,6 +98,12 @@ export function fileThumbnail(
   return invoke<Thumbnail | null>("file_thumbnail", { id, index, size });
 }
 
+/** The address of a copied video that is still there; null for other files. */
+export async function fileVideo(id: string, index: number): Promise<string | null> {
+  const path = await invoke<string | null>("file_video", { id, index });
+  return path && convertFileSrc(path);
+}
+
 /** Pins or unpins an item; the backend then emits `history-changed`. */
 export function setPinned(id: string, pinned: boolean): Promise<void> {
   return invoke("set_pinned", { id, pinned });
