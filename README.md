@@ -71,7 +71,7 @@ Magpie has no Dock icon; look for the bird in the menu bar.
 | System | Status |
 | --- | --- |
 | macOS | Available, for Apple and Intel chips. Tested on macOS 26. |
-| Windows | In progress. It can be built from source, but does not paste by itself or ignore apps yet. |
+| Windows | In Progress (Can be tested). [Build it from source](#development); it does not paste by itself or ignore apps yet. |
 | Linux | Planned. |
 
 ## Shortcuts
@@ -110,7 +110,7 @@ Deleted items are also overwritten in the database.
 
 Magpie is built with [Tauri 2](https://v2.tauri.app), Rust, React and
 TypeScript. The reasons behind less obvious choices are in
-[DECISIONS.md](DECISIONS.md).
+the [spec files](_bmad-output/specs/spec-magpie-mvp/decisions.md).
 
 ### Requirements
 
