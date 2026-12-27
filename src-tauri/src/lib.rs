@@ -40,6 +40,7 @@ pub fn run() {
             window::hide_window,
             window::open_window,
             commands::search,
+            commands::source_apps,
             commands::item_html,
             commands::file_thumbnail,
             commands::get_settings,
@@ -91,7 +92,8 @@ pub fn run() {
 
             if let Ok(store) = &state.store {
                 shell::start_retention_timer(handle, store.clone());
-                shell::start_watcher(handle, store.clone());
+                let recognizer = shell::start_recognizer(handle, store.clone());
+                shell::start_watcher(handle, store.clone(), recognizer);
             }
             Ok(())
         });

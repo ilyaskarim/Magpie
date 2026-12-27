@@ -11,15 +11,33 @@ pub const IS_MACOS: bool = cfg!(target_os = "macos");
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+mod macos_keyboard;
+#[cfg(target_os = "macos")]
+mod macos_login;
+#[cfg(target_os = "macos")]
 mod macos_thumbnails;
 #[cfg(target_os = "macos")]
 mod macos_ui;
+#[cfg(target_os = "macos")]
+mod macos_vision;
 #[cfg(target_os = "macos")]
 pub use macos::{SystemFrontmost, SystemPaster};
 #[cfg(target_os = "macos")]
 pub use macos_thumbnails::SystemThumbnailer;
 #[cfg(target_os = "macos")]
 pub use macos_ui::{SystemPlayer, round_corners};
+
+#[cfg(target_os = "macos")]
+pub use macos_login::login_item_blocked;
+#[cfg(target_os = "macos")]
+pub use macos_vision::SystemTextRecognizer;
+
+/// Only macOS lets the user veto a login item in its own settings in a way
+/// Magpie would not notice otherwise.
+#[cfg(not(target_os = "macos"))]
+pub fn login_item_blocked(_app_name: &str) -> bool {
+    false
+}
 
 #[cfg(windows)]
 mod windows;
@@ -29,6 +47,21 @@ pub use windows::{SystemFrontmost, SystemPaster, SystemPlayer};
 /// Not implemented on this platform: files show their names only.
 #[cfg(not(target_os = "macos"))]
 pub struct SystemThumbnailer;
+
+/// Not implemented on this platform: no text is found in pictures.
+#[cfg(not(target_os = "macos"))]
+pub struct SystemTextRecognizer;
+
+#[cfg(not(target_os = "macos"))]
+impl crate::ports::TextRecognizer for SystemTextRecognizer {
+    fn recognize(&self, _png: &[u8]) -> crate::domain::error::CoreResult<String> {
+        Ok(String::new())
+    }
+}
+
+/// Whether pictures are searched for text. Where they are not, they must not
+/// be marked as searched either.
+pub const RECOGNIZES_TEXT: bool = cfg!(target_os = "macos");
 
 #[cfg(not(target_os = "macos"))]
 impl crate::ports::Thumbnailer for SystemThumbnailer {

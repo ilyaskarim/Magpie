@@ -79,3 +79,8 @@
   font-weight: 600;
 }
 .tabs button[aria-current] { background: var(--selected); color: var(--fg); }
+
+.list-window .filter-bar { flex: none; padding: 0 12px 8px; }
+.list-window .filter-bar select { flex: 1; min-width: 0; }
+.square-button[aria-expanded="true"] { background: var(--selected); }
+.row .swatch { width: 64px; height: 40px; }

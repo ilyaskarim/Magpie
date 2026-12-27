@@ -1,4 +1,4 @@
-import type { SettingsView } from "../api";
+import type { SettingsView } from "../settingsApi";
 import { useSave } from "../hooks/useSettings";
 import { ClearHistory } from "./ClearHistory";
 import { IgnoredApps } from "./IgnoredApps";
@@ -16,7 +16,7 @@ export function SettingsTab({ settings }: { settings: SettingsView | null }) {
       {settings && (
         <div className="settings-scroll">
           <section className="group">
-            <ShortcutField label={settings.shortcutLabel} />
+            <ShortcutField label={settings.shortcutLabel} problem={settings.shortcutProblem} />
             <Row label="Open at login">
               <Switch
                 label="Open at login"

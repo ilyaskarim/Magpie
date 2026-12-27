@@ -18,6 +18,7 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::{NSString, NSURL};
 
+use super::macos_keyboard::key_for;
 use crate::domain::error::CoreResult;
 use crate::domain::{CoreError, TargetApp};
 use crate::ports::{Frontmost, Paster};
@@ -29,8 +30,8 @@ const ACTIVATION_POLL: Duration = Duration::from_millis(10);
 /// Time for the reactivated app's key window to take focus before Cmd+V.
 const SETTLE_DELAY: Duration = Duration::from_millis(60);
 
-/// `kVK_ANSI_V`.
-const KEY_V: u16 = 9;
+/// `kVK_ANSI_V`, where V is on most keyboards.
+const USUAL_KEY_V: u16 = 9;
 
 /// The Privacy & Security > Accessibility pane. A local URL handled by the
 /// OS; nothing goes over the network.
@@ -166,9 +167,11 @@ impl Paster for SystemPaster {
     }
 
     fn send_paste(&self) -> CoreResult<()> {
+        // Looked up each time: the user can switch layouts at any moment.
+        let key_v = dispatch2::run_on_main(|_| key_for('v')).unwrap_or(USUAL_KEY_V);
         let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState);
         let key = |down: bool| {
-            CGEvent::new_keyboard_event(source.as_deref(), KEY_V, down)
+            CGEvent::new_keyboard_event(source.as_deref(), key_v, down)
                 .ok_or_else(|| CoreError::Paste("could not create the Cmd+V key event".into()))
         };
         let down = key(true)?;

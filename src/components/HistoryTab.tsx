@@ -5,6 +5,7 @@ import { useViewSwitch } from "../hooks/useViewSwitch";
 import type { Magpie } from "../hooks/useMagpie";
 import { BirdMenu } from "./BirdMenu";
 import { EmptyState } from "./EmptyState";
+import { FilterBar } from "./FilterBar";
 import { LineIcon } from "./icons";
 import { itemProps, LISTBOX_ID } from "./items";
 import { ListItem } from "./ListItem";
@@ -28,6 +29,16 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
         <button
           type="button"
           className="square-button"
+          aria-label="Filter"
+          aria-expanded={magpie.filtersOpen}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={magpie.toggleFilters}
+        >
+          <LineIcon name="filter" />
+        </button>
+        <button
+          type="button"
+          className="square-button"
           aria-label={paused ? "Resume capture" : "Pause capture"}
           onMouseDown={(e) => e.preventDefault()} // keep focus in the search box
           onClick={magpie.togglePaused}
@@ -35,6 +46,7 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
           <LineIcon name={paused ? "play" : "pause"} />
         </button>
       </header>
+      {magpie.filtersOpen && <FilterBar magpie={magpie} />}
       {paused && (
         <div className="paused-banner" role="status">
           Capture is paused. Nothing you copy is saved.

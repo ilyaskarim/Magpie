@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { playSound, type SettingsView, type SoundKind, type SoundName } from "../api";
+import { playSound, type SettingsView, type SoundKind, type SoundName } from "../settingsApi";
 import { useSave } from "../hooks/useSettings";
 import { LineIcon } from "./icons";
 import { ErrorRow, Row } from "./settingsControls";

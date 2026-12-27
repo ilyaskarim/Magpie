@@ -12,6 +12,8 @@ use super::state::{AppState, SharedStore};
 use super::{emit_history_changed, hotkey, settings, window};
 use crate::adapters::clipboard::SystemClipboard;
 use crate::adapters::{IS_MACOS, SystemPaster, SystemPlayer, SystemThumbnailer};
+use crate::domain::filter::Filter;
+use crate::domain::flavor::Flavor;
 use crate::domain::item::file_name;
 use crate::domain::sound::{SoundKind, SoundName};
 use crate::domain::{ItemSummary, Settings, shortcut};
@@ -35,6 +37,8 @@ const MAX_HTML_CHARS: usize = 100_000;
 pub struct ItemSummaryDto {
     pub id: String,
     pub kind: &'static str,
+    /// "link" or "color", for text that is nothing else.
+    pub flavor: Option<&'static str>,
     pub preview: String,
     /// Absolute path of the image file, for the asset protocol.
     pub image_path: Option<String>,
@@ -65,6 +69,7 @@ impl ItemSummaryDto {
                 .collect(),
             id: i.id,
             kind: i.kind.as_str(),
+            flavor: i.flavor.map(Flavor::as_str),
             preview: i.preview,
             source_app: i.source_app,
             created_at: i.created_at,
@@ -83,27 +88,33 @@ fn store(state: &AppState) -> AppResult<&SharedStore> {
 
 /// Items matching `query` as the user typed it (each token a prefix, all
 /// required, AD-8), newest first; a missing or blank query lists by recency.
-/// `pinned_only` serves the Pinned view. Async so typing never blocks the
+/// `filter` narrows them down, also to the Pinned view. Async so typing never blocks the
 /// main thread while the watcher holds the store lock.
 #[tauri::command(async)]
 pub fn search(
     state: State<'_, AppState>,
     query: Option<String>,
-    pinned_only: bool,
+    filter: Filter,
     limit: u32,
 ) -> AppResult<Vec<ItemSummaryDto>> {
-    search_impl(&state, query.as_deref(), pinned_only, limit)
+    search_impl(&state, query.as_deref(), &filter, limit)
+}
+
+/// The names of the apps something was copied from, for the filter.
+#[tauri::command(async)]
+pub fn source_apps(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    Ok(lock(store(&state)?).source_apps()?)
 }
 
 fn search_impl(
     state: &AppState,
     query: Option<&str>,
-    pinned_only: bool,
+    filter: &Filter,
     limit: u32,
 ) -> AppResult<Vec<ItemSummaryDto>> {
     let store = store(state)?;
     let limit = limit.clamp(1, MAX_LIST_LIMIT) as usize;
-    let items = lock(store).search(query, pinned_only, limit)?;
+    let items = lock(store).find(query, filter, limit)?;
     Ok(items
         .into_iter()
         .map(|i| ItemSummaryDto::new(i, state.data_root.as_deref()))
@@ -478,6 +489,8 @@ pub struct SettingsDto {
     settings: Settings,
     shortcut_label: String,
     shortcut_menu_label: String,
+    /// Why the shortcut does not work, if it does not.
+    shortcut_problem: Option<String>,
 }
 
 impl From<Settings> for SettingsDto {
@@ -485,6 +498,7 @@ impl From<Settings> for SettingsDto {
         Self {
             shortcut_label: shortcut::label(&settings.shortcut, IS_MACOS),
             shortcut_menu_label: shortcut::menu_label(&settings.shortcut, IS_MACOS),
+            shortcut_problem: None,
             settings,
         }
     }
@@ -528,9 +542,15 @@ impl SettingsPatch {
     }
 }
 
+/// The settings as they are now, also outside Magpie. Async: the shortcut
+/// may have to wait for the main thread.
 #[tauri::command(async)]
-pub fn get_settings(state: State<'_, AppState>) -> SettingsDto {
-    state.settings.snapshot().into()
+pub fn get_settings(app: AppHandle, state: State<'_, AppState>) -> SettingsDto {
+    settings::follow_login_item(&app);
+    SettingsDto {
+        shortcut_problem: hotkey::problem(&app),
+        ..state.settings.snapshot().into()
+    }
 }
 
 /// Changes some settings (AD-10). On an error nothing changed, and the
@@ -609,6 +629,13 @@ mod tests {
         (state, id)
     }
 
+    fn pinned_only() -> Filter {
+        Filter {
+            pinned_only: true,
+            ..Filter::default()
+        }
+    }
+
     #[test]
     fn unavailable_store_reports_its_error() {
         let state = state_with(Err("disk is read-only".into()), None);
@@ -616,7 +643,7 @@ mod tests {
             startup_error_impl(&state).as_deref(),
             Some("disk is read-only")
         );
-        let err = search_impl(&state, None, false, 10)
+        let err = search_impl(&state, None, &Filter::default(), 10)
             .unwrap_err()
             .to_string();
         assert!(err.contains("disk is read-only"), "{err}");
@@ -631,7 +658,7 @@ mod tests {
             .unwrap();
         let state = state_with(Ok(Arc::new(Mutex::new(store))), None);
         assert_eq!(startup_error_impl(&state), None);
-        let items = search_impl(&state, None, false, 10).unwrap();
+        let items = search_impl(&state, None, &Filter::default(), 10).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].preview, "hello");
     }
@@ -640,7 +667,11 @@ mod tests {
     fn delete_can_be_undone_once_and_clearing_cannot() {
         let dir = tempfile::tempdir().unwrap();
         let (state, id) = sqlite_state(&dir);
-        let count = || search_impl(&state, None, false, 10).unwrap().len();
+        let count = || {
+            search_impl(&state, None, &Filter::default(), 10)
+                .unwrap()
+                .len()
+        };
         assert_eq!(
             delete_items_impl(&state, std::slice::from_ref(&id)).unwrap(),
             1
@@ -654,7 +685,7 @@ mod tests {
         delete_items_impl(&state, &["unknown".into()]).unwrap();
         assert_eq!(clear_history_impl(&state).unwrap(), 1);
         undo_delete_impl(&state).unwrap();
-        let left = search_impl(&state, None, false, 10).unwrap();
+        let left = search_impl(&state, None, &Filter::default(), 10).unwrap();
         assert_eq!(left.len(), 1, "pinned items stay");
         assert_eq!(left[0].id, id);
     }
@@ -695,33 +726,48 @@ mod tests {
     fn search_command_filters_and_pins() {
         let dir = tempfile::tempdir().unwrap();
         let (state, id) = sqlite_state(&dir);
-        let found = search_impl(&state, Some("hel"), false, 10).unwrap();
+        let found = search_impl(&state, Some("hel"), &Filter::default(), 10).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, id);
-        assert_eq!(search_impl(&state, Some(" "), false, 10).unwrap().len(), 2);
-        assert!(search_impl(&state, None, true, 10).unwrap().is_empty());
+        assert_eq!(
+            search_impl(&state, Some(" "), &Filter::default(), 10)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(
+            search_impl(&state, None, &pinned_only(), 10)
+                .unwrap()
+                .is_empty()
+        );
 
         set_pinned_impl(&state, &id, true).unwrap();
-        let pinned = search_impl(&state, None, true, 10).unwrap();
+        let pinned = search_impl(&state, None, &pinned_only(), 10).unwrap();
         assert_eq!(pinned.len(), 1);
         assert!(pinned[0].pinned);
         assert!(
-            search_impl(&state, Some("newer"), true, 10)
+            search_impl(&state, Some("newer"), &pinned_only(), 10)
                 .unwrap()
                 .is_empty()
         );
 
         let err = set_pinned_impl(&state, "gone", true).unwrap_err();
         assert_eq!(err.to_string(), "This item is no longer in history");
-        let err = search_impl(&state_with(Err("disk".into()), None), None, false, 10)
-            .unwrap_err()
-            .to_string();
+        let err = search_impl(
+            &state_with(Err("disk".into()), None),
+            None,
+            &Filter::default(),
+            10,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(err.contains("disk"), "{err}");
     }
 
     #[test]
     fn dto_is_camel_case_with_lowercase_kind() {
         let item = ItemSummary {
+            flavor: None,
             id: "x".into(),
             kind: ItemKind::Text,
             preview: "hi".into(),
@@ -797,7 +843,7 @@ mod tests {
         assert_eq!(out, PasteOutcomeDto::Pasted);
         assert_eq!(*paster.activated.borrow(), [7]);
         assert_eq!(clip.written_texts(), ["hello"]);
-        let items = search_impl(&state, None, false, 10).unwrap();
+        let items = search_impl(&state, None, &Filter::default(), 10).unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].id, id);
         assert_eq!(items[0].source_app.as_deref(), Some("Notes"));
@@ -844,7 +890,10 @@ mod tests {
         assert_eq!(clip.written_texts(), ["hello"]);
         assert_eq!(hidden.get(), 0, "window stays open for the notice");
         assert!(paster.activated.borrow().is_empty());
-        assert_eq!(search_impl(&state, None, false, 1).unwrap()[0].id, id);
+        assert_eq!(
+            search_impl(&state, None, &Filter::default(), 1).unwrap()[0].id,
+            id
+        );
 
         // Then the UI returns focus: hide, and reactivate the saved app.
         return_to_previous_app_impl(&state, &paster, &|| hidden.set(hidden.get() + 1));

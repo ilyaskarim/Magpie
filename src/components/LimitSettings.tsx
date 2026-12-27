@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Settings, SettingsView } from "../api";
+import type { Settings, SettingsView } from "../settingsApi";
 import { useSave } from "../hooks/useSettings";
 import { ErrorRow, Row } from "./settingsControls";
 

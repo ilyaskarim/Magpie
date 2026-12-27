@@ -2,6 +2,7 @@ import { itemText, type ItemSummary } from "../api";
 import { useWhenVisible } from "../hooks/useWhenVisible";
 import { relativeTime } from "../time";
 import { FileThumbnail } from "./FileThumbnail";
+import { Swatch } from "./FlavoredText";
 import { HtmlPreview } from "./HtmlPreview";
 import { LineIcon } from "./icons";
 
@@ -16,6 +17,14 @@ function FullText({ item }: { item: ItemSummary }) {
 }
 
 function LargeContent({ item }: { item: ItemSummary }) {
+  if (item.flavor === "color") {
+    return (
+      <div className="large-color">
+        <Swatch color={item.preview} />
+        <span>{item.preview}</span>
+      </div>
+    );
+  }
   switch (item.kind) {
     case "image":
       return item.imageUrl ? (

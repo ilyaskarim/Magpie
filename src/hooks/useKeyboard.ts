@@ -12,6 +12,8 @@ interface Options {
   deletion: Deletion;
   /** Only the panel has one. */
   largePreview?: LargePreviewState;
+  toggleFilters: () => void;
+  focusSearch: () => void;
   /** False on the settings tab, where only Esc applies. */
   browsing: boolean;
 }
@@ -24,7 +26,8 @@ function step(key: string, sideways: boolean): number {
 }
 
 /** The window-wide keys: move, select, paste, preview, delete, pin, close. */
-export function useKeyboard({ history, paste, deletion, largePreview, browsing }: Options) {
+export function useKeyboard(options: Options) {
+  const { history, paste, deletion, largePreview, browsing } = options;
   // A window that loses focus hides; a waiting Enter must not paste then.
   const { cancelEnter } = history;
   useEffect(() => {
@@ -57,6 +60,10 @@ export function useKeyboard({ history, paste, deletion, largePreview, browsing }
       if (!e.repeat) void history.togglePin(history.selectedIds);
       return true;
     }
+    if (e.code === "KeyF") {
+      if (!e.repeat) options.toggleFilters();
+      return true;
+    }
     if (e.code === "KeyY" && largePreview) {
       if (!e.repeat) largePreview.toggle();
       return true;
@@ -79,6 +86,11 @@ export function useKeyboard({ history, paste, deletion, largePreview, browsing }
     if (e.key === "Escape") {
       e.preventDefault();
       history.cancelEnter();
+      // Leaves the filters first.
+      if (e.target instanceof HTMLSelectElement) {
+        options.focusSearch();
+        return;
+      }
       if (largePreview?.open) {
         largePreview.close();
         return;
@@ -99,6 +111,7 @@ export function useKeyboard({ history, paste, deletion, largePreview, browsing }
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof HTMLSelectElement) return;
     // Buttons keep their own keys and normal focus movement.
     const onButton = e.target instanceof HTMLButtonElement;
 

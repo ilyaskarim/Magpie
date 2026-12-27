@@ -347,3 +347,47 @@ ones where a reasonable person might have chosen differently:
 - **Chosen:** ⌘1 to ⌘9 and a large preview on Space, which grows the panel's
   window upwards. This reverses the Perch spec, which left ⌘1 to ⌘9 out; the
   owner approved it on 2026-12-27. The list window has no large preview.
+
+### Links and colours are decided when an item is stored
+
+- **Chosen:** a `flavor` column next to `kind`, for text that is exactly one
+  web address or colour code. `kind` stays part of the dedupe key.
+- **Why:** filtering stays a plain indexed query. `#123` counts as text, since
+  it is more often an issue number; `#fff` and `#000` are colours.
+- **Limits:** link cards show no title or picture: Magpie makes no network
+  calls.
+
+### Text in pictures is read by Apple's Vision framework
+
+- **Chosen:** a background thread reads one stored picture at a time, and the
+  search index covers the result. New dependency: `objc2-vision` (same family
+  as the other bindings, permissive).
+- **Alternatives:** bundling Tesseract, which is large and less accurate.
+- **Limits:** macOS only. Only pictures Magpie stores are read, not files it
+  knows by path: opening those could make macOS ask for access to folders.
+  The icons the Finder adds to copied files are skipped. The main process
+  uses more memory once the framework has been loaded.
+
+### Settings follow the system
+
+- **Chosen:** "Open at login" is compared with the system each time a window
+  is shown. On macOS that includes the switch in Login Items, through
+  `SMAppService` (new dependency `objc2-service-management`), because the
+  launch agent's file stays when the user turns it off there.
+- A shortcut that could not be registered is tried again, and named in
+  Settings if it still fails. macOS does not report every conflict: two apps
+  can hold the same keys without an error.
+
+### The V key is looked up in the current keyboard layout
+
+- **Chosen:** Carbon's `UCKeyTranslate`, with Cmd held, before every paste;
+  the usual key if a layout has no V. The few functions are declared by hand
+  because no crate in use binds them.
+- **Why:** on Dvorak, V is another key, and "Dvorak - QWERTY ⌘" changes with
+  Cmd. Checked with the 251 layouts on the development Mac.
+
+### Interface tests run in Chrome with a stand-in backend
+
+- **Chosen:** Playwright (`tests/ui`), using the installed Chrome. GitHub runs
+  them for every pull request, and the Rust checks on macOS and Windows.
+- **Limits:** they do not cover the real windows, focus or pasting.

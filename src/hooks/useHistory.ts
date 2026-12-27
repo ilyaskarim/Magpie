@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onHistoryChanged, search, setPinned, type ItemSummary } from "../api";
+import { NO_FILTERS, toFilter, type Filters } from "../filters";
 
 export type View = "all" | "pinned";
 
@@ -33,6 +34,8 @@ export function useHistory(onActionError: (message: string | null) => void) {
   // registered once always read the current query and view.
   const queryRef = useRef("");
   const viewRef = useRef<View>("all");
+  const [filters, setFilterState] = useState(NO_FILTERS);
+  const filtersRef = useRef(NO_FILTERS);
   // A selection reset requested by a refresh that a newer one superseded;
   // whichever response wins applies it.
   const pendingReset = useRef(false);
@@ -76,7 +79,8 @@ export function useHistory(onActionError: (message: string | null) => void) {
     pendingReset.current ||= resetSelection;
     try {
       // Filtering happens in Rust (AD-8); there is no client-side filter.
-      const list = await search(queryRef.current, viewRef.current === "pinned");
+      const filter = toFilter(filtersRef.current, viewRef.current === "pinned");
+      const list = await search(queryRef.current, filter);
       if (seq !== refreshSeq.current) return;
       const reset = pendingReset.current;
       pendingReset.current = false;
@@ -107,11 +111,13 @@ export function useHistory(onActionError: (message: string | null) => void) {
     }
   }, [answerEnter]);
 
-  /** Changes the query and/or view and refetches, selecting the first hit. */
+  /** Changes what is listed and refetches, selecting the first hit. */
   const applyFilter = useCallback(
-    (q: string, v: View) => {
+    (q: string, v: View, f: Filters = filtersRef.current) => {
       queryRef.current = q;
       viewRef.current = v;
+      filtersRef.current = f;
+      setFilterState(f);
       setQuery(q);
       setView(v);
       cancelEnter();
@@ -122,6 +128,10 @@ export function useHistory(onActionError: (message: string | null) => void) {
 
   const setSearch = useCallback(
     (q: string) => applyFilter(q, viewRef.current),
+    [applyFilter],
+  );
+  const setFilters = useCallback(
+    (f: Filters) => applyFilter(queryRef.current, viewRef.current, f),
     [applyFilter],
   );
   const showView = useCallback(
@@ -227,6 +237,8 @@ export function useHistory(onActionError: (message: string | null) => void) {
     error,
     applyFilter,
     setSearch,
+    filters,
+    setFilters,
     showView,
     toggleView,
     togglePin,

@@ -115,6 +115,23 @@ impl SettingsService {
         Ok((old, new))
     }
 
+    /// Stores what is already true outside Magpie, without applying anything.
+    /// Returns whether that was a change.
+    pub fn adopt<S: Store + ?Sized>(
+        &self,
+        store: &Mutex<S>,
+        change: impl FnOnce(&mut Settings),
+    ) -> CoreResult<bool> {
+        struct Nothing;
+        impl SettingsEffects for Nothing {
+            fn apply(&self, _old: &Settings, _new: &Settings) -> CoreResult<()> {
+                Ok(())
+            }
+        }
+        let (old, new) = self.update(store, &Nothing, change)?;
+        Ok(old != new)
+    }
+
     fn name_kept_shortcut(&self, e: CoreError, old: &Settings) -> CoreError {
         match e {
             CoreError::Shortcut(message) => CoreError::Shortcut(format!(
@@ -132,6 +149,17 @@ mod tests {
 
     use super::*;
     use crate::ports::store::fakes::MemoryStore;
+
+    #[test]
+    fn adopting_a_change_made_elsewhere_stores_it_once() {
+        let store = Mutex::new(MemoryStore::default());
+        let service = SettingsService::new(Settings::default(), true);
+        let on = |s: &mut Settings| s.launch_at_login = true;
+        assert!(service.adopt(&store, on).unwrap());
+        assert!(service.snapshot().launch_at_login);
+        assert!(lock(&store).settings.is_some());
+        assert!(!service.adopt(&store, on).unwrap());
+    }
 
     /// Records the shortcuts it moved between.
     #[derive(Default)]

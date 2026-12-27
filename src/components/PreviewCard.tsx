@@ -2,6 +2,7 @@ import type { ItemSummary } from "../api";
 import { commandKey } from "../platform";
 import { relativeTime } from "../time";
 import { FileThumbnail } from "./FileThumbnail";
+import { LinkText, Swatch } from "./FlavoredText";
 import { Highlight } from "./Highlight";
 import { HtmlPreview } from "./HtmlPreview";
 import { LineIcon, PinIcon } from "./icons";
@@ -9,6 +10,15 @@ import { ItemActions } from "./ItemActions";
 import { optionId, type ItemProps } from "./items";
 
 function CardContent({ item, query }: { item: ItemSummary; query: string }) {
+  if (item.flavor === "link") return <LinkText item={item} query={query} />;
+  if (item.flavor === "color") {
+    return (
+      <div className="card-color">
+        <Swatch color={item.preview} />
+        <span>{item.preview}</span>
+      </div>
+    );
+  }
   switch (item.kind) {
     case "image":
       return item.imageUrl ? (

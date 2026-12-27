@@ -1,4 +1,5 @@
 import { useAppName } from "../appName";
+import { isFiltered } from "../filters";
 import type { Magpie } from "../hooks/useMagpie";
 import { commandKey } from "../platform";
 
@@ -23,7 +24,10 @@ export function EmptyState({ magpie }: { magpie: Magpie }) {
 
   let title = "Nothing copied yet";
   let text = "Copy something in any app and it shows up here.";
-  if (history.query.trim() !== "") {
+  if (isFiltered(history.filters)) {
+    title = "No matches";
+    text = `Nothing fits these filters. Press ${commandKey("F")} to remove them.`;
+  } else if (history.query.trim() !== "") {
     title = "No matches";
     text = "Search looks at the start of each word. Try fewer letters.";
   } else if (history.view === "pinned") {

@@ -51,6 +51,9 @@ in the menu bar (macOS) or the system tray (Windows).
   pinned items, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> pins.
   <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>9</kbd> pastes one of
   the first nine at once. Add <kbd>Shift</kbd> to leave out the formatting.
+- **Filter:** <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> narrows items down
+  by type, app or date. On macOS, searching also finds pictures by the words
+  in them.
 - **Select several:** hold <kbd>Shift</kbd> with the arrow keys, then paste,
   delete or pin them together.
 - **Delete:** <kbd>Delete</kbd> or <kbd>Backspace</kbd>; while there is search

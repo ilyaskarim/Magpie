@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { onWindowShown, setPaused, startupError, type ShownView } from "../api";
+import { onWindowShown, startupError, type ShownView } from "../api";
+import { setPaused } from "../settingsApi";
+import { NO_FILTERS } from "../filters";
 import { setAnimations } from "../motion";
 import { useDeletion } from "./useDeletion";
 import { useHistory } from "./useHistory";
@@ -22,6 +24,7 @@ export function useMagpie(
   const [actionError, setActionError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const history = useHistory(setActionError);
   const paste = usePaste(setActionError);
@@ -30,7 +33,7 @@ export function useMagpie(
   const paused = settings?.paused ?? false;
   const animations = settings?.animations ?? false;
   useEffect(() => setAnimations(animations), [animations]);
-  useKeyboard({ history, paste, deletion, largePreview, browsing });
+  
 
   const togglePaused = useCallback(() => {
     setActionError(null);
@@ -39,13 +42,22 @@ export function useMagpie(
 
   const focusSearch = useCallback(() => searchRef.current?.focus(), []);
 
+  const { applyFilter, setFilters } = history;
+  const toggleFilters = useCallback(() => {
+    if (filtersOpen) {
+      setFilters(NO_FILTERS);
+      focusSearch();
+    }
+    setFiltersOpen(!filtersOpen);
+  }, [filtersOpen, setFilters, focusSearch]);
+  useKeyboard({ history, paste, deletion, largePreview, toggleFilters, focusSearch, browsing });
+
   useEffect(() => {
     startupError()
       .then(setFatal)
       .catch((err) => setFatal(String(err)));
   }, []);
 
-  const { applyFilter } = history;
   const { windowShown } = paste;
   const { reset: resetDeletion } = deletion;
   useEffect(() => {
@@ -54,8 +66,9 @@ export function useMagpie(
       resetDeletion();
       setActionError(null);
       setMenuOpen(false);
+      setFiltersOpen(false);
       // A fresh start each time: empty query, All view, first item (AD-17).
-      applyFilter("", "all");
+      applyFilter("", "all", NO_FILTERS);
       onShown?.(view);
       searchRef.current?.focus();
     });
@@ -75,6 +88,8 @@ export function useMagpie(
     setMenuOpen,
     searchRef,
     focusSearch,
+    filtersOpen,
+    toggleFilters,
   };
 }
 

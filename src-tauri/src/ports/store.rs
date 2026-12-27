@@ -1,4 +1,5 @@
 use crate::domain::error::CoreResult;
+use crate::domain::filter::Filter;
 use crate::domain::{DeletedItem, ItemContent, ItemSummary, NewCapture, Recorded};
 
 /// Persistent clipboard history.
@@ -19,12 +20,39 @@ pub trait Store {
     /// must prefix-match a word, AD-8), optionally pinned ones only, ordered
     /// by `last_copied_at` then insertion, newest first. `None` or a blank
     /// query lists by recency.
+    /// `filter` narrows this down further.
+    fn find(
+        &self,
+        query: Option<&str>,
+        filter: &Filter,
+        limit: usize,
+    ) -> CoreResult<Vec<ItemSummary>>;
+
+    /// [`Store::find`] without any filter but the pinned one, for tests.
+    #[cfg(test)]
     fn search(
         &self,
         query: Option<&str>,
         pinned_only: bool,
         limit: usize,
-    ) -> CoreResult<Vec<ItemSummary>>;
+    ) -> CoreResult<Vec<ItemSummary>> {
+        let filter = Filter {
+            pinned_only,
+            ..Filter::default()
+        };
+        self.find(query, &filter, limit)
+    }
+
+    /// The names of the apps items were copied from, in alphabetical order.
+    fn source_apps(&self) -> CoreResult<Vec<String>>;
+
+    /// The newest item whose picture has not been searched for text yet; its
+    /// PNG is `None` if the file is gone.
+    fn next_unread_image(&self) -> CoreResult<Option<(String, Option<Vec<u8>>)>>;
+
+    /// Stores the text found in an item's picture, for the search. Does
+    /// nothing if the item is gone by now.
+    fn set_image_text(&mut self, id: &str, text: &str) -> CoreResult<()>;
 
     /// Pins or unpins an item; nothing else changes.
     /// [`CoreError::NotFound`] if no item has this id.
@@ -118,6 +146,7 @@ pub mod fakes {
                     kind: c.kind,
                     preview: label(c.kind, &c.plain_text, image.as_ref(), &c.files),
                     image,
+                    flavor: c.flavor(),
                     files: c.files.clone(),
                     source_app: c.source_app.clone(),
                     created_at: c.at,
@@ -139,10 +168,23 @@ pub mod fakes {
             })
         }
 
-        fn search(
+        fn source_apps(&self) -> CoreResult<Vec<String>> {
+            unimplemented!("tested against SQLite")
+        }
+
+        fn next_unread_image(&self) -> CoreResult<Option<(String, Option<Vec<u8>>)>> {
+            unimplemented!("tested against SQLite")
+        }
+
+        fn set_image_text(&mut self, _id: &str, _text: &str) -> CoreResult<()> {
+            unimplemented!("tested against SQLite")
+        }
+
+        /// Of the filter, it knows only the pinned one.
+        fn find(
             &self,
             query: Option<&str>,
-            pinned_only: bool,
+            filter: &Filter,
             limit: usize,
         ) -> CoreResult<Vec<ItemSummary>> {
             // A simple stand-in for FTS5: case-insensitive, every token must
@@ -175,7 +217,7 @@ pub mod fakes {
                 .iter()
                 .rev()
                 .map(|(_, r)| r)
-                .filter(|r| !pinned_only || r.pinned)
+                .filter(|r| !filter.pinned_only || r.pinned)
                 .filter(|r| matches(&r.id))
                 .cloned()
                 .collect();

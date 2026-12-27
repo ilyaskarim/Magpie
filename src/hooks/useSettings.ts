@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  getSettings,
-  onSettingsChanged,
-  updateSettings,
-  type Settings,
-  type SettingsView,
-} from "../api";
+import { onSettingsChanged, onWindowShown } from "../api";
+import { getSettings, updateSettings, type Settings, type SettingsView } from "../settingsApi";
 
 /** The current settings, refetched on every change; null until loaded. */
 export function useSettings(): SettingsView | null {
@@ -23,9 +18,11 @@ export function useSettings(): SettingsView | null {
     };
     load();
     const listening = onSettingsChanged(load);
+    // Some can change outside Magpie, such as "Open at login".
+    const shown = onWindowShown(load);
     return () => {
       latest = -1;
-      listening.then((off) => off()).catch(() => {});
+      for (const l of [listening, shown]) l.then((off) => off()).catch(() => {});
     };
   }, []);
   return settings;

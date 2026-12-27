@@ -11,6 +11,7 @@ pub mod state;
 pub mod tray;
 pub mod window;
 
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,7 +19,9 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::adapters::clipboard::{SystemClipboard, SystemWatcher};
 use crate::adapters::sqlite::SqliteStore;
-use crate::adapters::{IS_MACOS, SystemFrontmost, SystemPlayer};
+use crate::adapters::{
+    IS_MACOS, RECOGNIZES_TEXT, SystemFrontmost, SystemPlayer, SystemTextRecognizer,
+};
 use crate::domain::Settings;
 use crate::domain::sound::SoundKind;
 use crate::services;
@@ -114,8 +117,46 @@ pub fn start_retention_timer<R: Runtime>(app: &AppHandle<R>, store: SharedStore)
     }
 }
 
+/// Searches stored pictures for text on a thread of its own: first those from
+/// earlier, then whenever something is sent to the returned channel.
+pub fn start_recognizer<R: Runtime>(app: &AppHandle<R>, store: SharedStore) -> Sender<()> {
+    let (wake, woken) = channel();
+    if !RECOGNIZES_TEXT {
+        return wake;
+    }
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("text-recognizer".into())
+        .spawn(move || {
+            loop {
+                let mut found = false;
+                loop {
+                    match services::recognition::run_once(&*store, &SystemTextRecognizer) {
+                        Ok(true) => found = true,
+                        Ok(false) => break,
+                        Err(e) => {
+                            eprintln!("could not search pictures for text: {e}");
+                            break;
+                        }
+                    }
+                }
+                if found {
+                    emit_history_changed(&app);
+                }
+                if woken.recv().is_err() {
+                    return;
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("could not start the text recognizer: {e}");
+    }
+    wake
+}
+
 /// Starts the supervised capture watcher on its own thread (AD-11, AD-18).
-pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore) {
+/// `recorded` is told about every copy.
+pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore, recorded: Sender<()>) {
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("capture-watcher".into())
@@ -127,6 +168,8 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore) {
                 services::sound::play(&SystemPlayer, &settings(), SoundKind::Copy);
                 emit_history_changed(&app);
                 run_retention(&app, &store);
+                // Fails only where nothing listens.
+                let _ = recorded.send(());
             };
             services::capture::supervise(|| {
                 let reader = SystemClipboard::new()?;

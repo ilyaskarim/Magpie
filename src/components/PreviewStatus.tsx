@@ -8,6 +8,7 @@ export function PreviewStatus({ magpie }: { magpie: Magpie }) {
   const selection = selectionText(magpie);
   const several = magpie.history.selectedIds.length > 1;
   if (!error && !paused && !paste.notice && (several || !selection)) {
+    if (magpie.filtersOpen) return several ? <b className="status">{selection}</b> : null;
     return (
       <span className="keys">
         {several && <b role="status">{selection}</b>}

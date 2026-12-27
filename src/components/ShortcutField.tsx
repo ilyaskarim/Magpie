@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from "react";
-import { setShortcutRecording } from "../api";
+import { setShortcutRecording } from "../settingsApi";
 import { useSave } from "../hooks/useSettings";
 import { IS_MAC } from "../platform";
 import { ErrorRow, Row } from "./settingsControls";
@@ -20,9 +20,10 @@ function pressedShortcut(e: KeyboardEvent): string {
 }
 
 /** Shows the shortcut; a click records a new one. */
-export function ShortcutField({ label }: { label: string }) {
+export function ShortcutField({ label, problem }: { label: string; problem: string | null }) {
   const [recording, setRecording] = useState(false);
-  const { error, setError, save } = useSave();
+  const { error: saveError, setError, save } = useSave();
+  const error = saveError ?? problem;
   // Start and stop reach the backend in the order they happened.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 

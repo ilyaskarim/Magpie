@@ -42,6 +42,18 @@ pub fn register<R: Runtime>(app: &AppHandle<R>, text: &str) -> CoreResult<()> {
         })
 }
 
+/// Why the current shortcut does not work, or `None` if it does. Tries again
+/// first: the app that had taken the keys may be gone.
+pub fn problem<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let state = app.state::<AppState>();
+    let recording = lock(&state.recording_shortcut);
+    if *recording {
+        return None;
+    }
+    let shortcut = state.settings.snapshot().shortcut;
+    register(app, &shortcut).err().map(|e| e.to_string())
+}
+
 fn unregister<R: Runtime>(app: &AppHandle<R>, text: &str) {
     let Ok(parsed) = parse(text) else { return };
     let shortcuts = app.global_shortcut();

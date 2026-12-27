@@ -2,6 +2,7 @@
 
 use sha2::{Digest, Sha256};
 
+use super::flavor::Flavor;
 use super::html;
 
 /// Maximum number of characters in a list preview (AD-16).
@@ -84,6 +85,9 @@ pub struct DeletedItem {
     pub kind: ItemKind,
     pub content_hash: String,
     pub content: ItemContent,
+    /// See [`crate::ports::Store::set_image_text`].
+    pub image_text: Option<String>,
+    pub flavor: Option<Flavor>,
     pub source_app: Option<String>,
     pub created_at: i64,
     pub last_copied_at: i64,
@@ -243,6 +247,13 @@ impl NewCapture {
         })
     }
 
+    /// Whether it is a link or a colour, for text and HTML.
+    pub fn flavor(&self) -> Option<Flavor> {
+        matches!(self.kind, ItemKind::Text | ItemKind::Html)
+            .then(|| Flavor::of(&self.plain_text))
+            .flatten()
+    }
+
     #[cfg(test)]
     pub fn text(text: String, source_app: Option<String>, at: i64) -> Self {
         let content = ClipboardContent {
@@ -298,6 +309,8 @@ pub struct ItemSummary {
     pub id: String,
     pub kind: ItemKind,
     pub preview: String,
+    /// For text and HTML.
+    pub flavor: Option<Flavor>,
     pub image: Option<ImageRef>,
     /// Absolute paths, for a files item.
     pub files: Vec<String>,

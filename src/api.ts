@@ -1,4 +1,4 @@
-// The only module that talks to the Rust backend (AD-9). Types mirror the
+// With settingsApi.ts, the only module that talks to the Rust backend (AD-9). Types mirror the
 // Rust DTOs in src-tauri/src/shell/commands.rs.
 import { getName } from "@tauri-apps/api/app";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -10,6 +10,8 @@ export type ItemKind = "text" | "html" | "image" | "files";
 export interface ItemSummary {
   id: string;
   kind: ItemKind;
+  /** Text that is one link or one colour code. */
+  flavor: "link" | "color" | null;
   /** One-line label: text of at most 200 characters, a file name or a size. */
   preview: string;
   /** Asset-protocol address of an image item's picture. */
@@ -28,21 +30,37 @@ export interface ItemSummary {
 
 export const DEFAULT_LIST_LIMIT = 500;
 
+export type TypeFilter = "text" | "link" | "color" | "image" | "file";
+
+/** Mirrors `Filter`; null allows everything. */
+export interface Filter {
+  pinnedOnly: boolean;
+  type: TypeFilter | null;
+  app: string | null;
+  /** Unix milliseconds UTC. */
+  since: number | null;
+}
+
 /**
  * Items matching `query` (each word a prefix, all required), newest first.
- * An empty query lists by recency. `pinnedOnly` serves the Pinned view.
+ * An empty query lists by recency.
  */
 export async function search(
   query: string,
-  pinnedOnly: boolean,
+  filter: Filter,
   limit = DEFAULT_LIST_LIMIT,
 ): Promise<ItemSummary[]> {
   type Dto = Omit<ItemSummary, "imageUrl"> & { imagePath: string | null };
-  const items = await invoke<Dto[]>("search", { query, pinnedOnly, limit });
+  const items = await invoke<Dto[]>("search", { query, filter, limit });
   return items.map(({ imagePath, ...item }) => ({
     ...item,
     imageUrl: imagePath && convertFileSrc(imagePath),
   }));
+}
+
+/** The names of the apps something was copied from. */
+export function sourceApps(): Promise<string[]> {
+  return invoke<string[]>("source_apps");
 }
 
 /** The start of an item's HTML. Untrusted: never inject it. */
@@ -155,58 +173,6 @@ export function returnToPreviousApp(): Promise<void> {
 /** "Not now": do not show the explainer again. */
 export function dismissAccessibilityPrompt(): Promise<void> {
   return invoke("dismiss_accessibility_prompt");
-}
-
-export type SoundName = "Chirp" | "Tap" | "Pop" | "None";
-export type SoundKind = "copy" | "paste";
-
-export interface Settings {
-  /** For the backend, e.g. "CmdOrCtrl+Shift+V". */
-  shortcut: string;
-  launchAtLogin: boolean;
-  /** Always paste text without its formatting. */
-  plainText: boolean;
-  animations: boolean;
-  paused: boolean;
-  copySound: SoundName;
-  pasteSound: SoundName;
-  /** 0 to 100. */
-  volume: number;
-  maxAgeDays: number;
-  maxItems: number;
-  ignoredApps: string[];
-}
-
-/** Mirrors `SettingsDto`: the settings plus how to show the shortcut. */
-export interface SettingsView extends Settings {
-  shortcutLabel: string;
-  shortcutMenuLabel: string;
-}
-
-export function getSettings(): Promise<SettingsView> {
-  return invoke<SettingsView>("get_settings");
-}
-
-/**
- * Changes some settings; the backend then emits `settings-changed`. Rejects
- * with a readable message, and changes nothing, if a value is not usable.
- */
-export function updateSettings(patch: Partial<Settings>): Promise<SettingsView> {
-  return invoke<SettingsView>("update_settings", { patch });
-}
-
-export function setPaused(paused: boolean): Promise<void> {
-  return invoke("set_paused", { paused });
-}
-
-/** While recording, the current shortcut does not open the panel. */
-export function setShortcutRecording(recording: boolean): Promise<void> {
-  return invoke("set_shortcut_recording", { recording });
-}
-
-/** Plays the current copy or paste sound. */
-export function playSound(kind: SoundKind): Promise<void> {
-  return invoke("play_sound", { kind });
 }
 
 export function openWindow(target: "preview" | "settings"): Promise<void> {

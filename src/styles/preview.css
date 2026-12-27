@@ -149,3 +149,15 @@
 .large-files figcaption { overflow: hidden; font-size: 14px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .large-preview footer { flex: none; display: flex; gap: 10px; padding: 8px 18px; font-size: 13px; color: var(--muted); }
 .large-preview footer b { font-weight: 600; color: var(--fg); }
+
+.filter-button { display: flex; align-items: center; gap: 6px; }
+.filter-button[aria-expanded="true"] { background: var(--selected); color: var(--fg); }
+.card-link { display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; }
+.card-link b { overflow: hidden; font-size: 15px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.card-link span { font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.card-color { display: flex; flex-direction: column; height: 100%; }
+.card-color .swatch { flex: 1; border-width: 0 0 1px; border-radius: 0; }
+.card-color > span:last-child { padding: 5px 12px; font-size: 13px; font-weight: 600; }
+.large-color { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+.large-color .swatch { flex: 1; border-radius: 12px; }
+.large-color > span:last-child { font-size: 18px; font-weight: 600; text-align: center; }

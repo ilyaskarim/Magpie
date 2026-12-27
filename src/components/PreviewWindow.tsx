@@ -7,7 +7,10 @@ import { useNumbersShown } from "../hooks/useNumbersShown";
 import { useViewSwitch } from "../hooks/useViewSwitch";
 import { moves } from "../motion";
 import { BirdMenu } from "./BirdMenu";
+import { commandKey } from "../platform";
 import { EmptyState } from "./EmptyState";
+import { FilterBar } from "./FilterBar";
+import { LineIcon } from "./icons";
 import { itemProps, LISTBOX_ID, optionId } from "./items";
 import { LargePreview } from "./LargePreview";
 import { PermissionPrompt } from "./PermissionPrompt";
@@ -72,6 +75,19 @@ export function PreviewWindow() {
             {view === "all" ? "All" : "Pinned"}
           </button>
         ))}
+        <button
+          type="button"
+          className="view-button filter-button"
+          tabIndex={-1}
+          aria-expanded={magpie.filtersOpen}
+          title={commandKey("F")}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={magpie.toggleFilters}
+        >
+          <LineIcon name="filter" />
+          Filter
+        </button>
+        {magpie.filtersOpen && <FilterBar magpie={magpie} />}
         <span className="spacer" />
         <PreviewStatus magpie={magpie} />
       </header>

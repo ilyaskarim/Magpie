@@ -2,6 +2,7 @@
 
 pub mod capture;
 pub mod paste;
+pub mod recognition;
 pub mod retention;
 pub mod settings;
 pub mod sound;

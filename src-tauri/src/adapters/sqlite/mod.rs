@@ -11,6 +11,8 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::domain::error::CoreResult;
+use crate::domain::filter::{Filter, TypeFilter};
+use crate::domain::flavor::Flavor;
 use crate::domain::item::label;
 use crate::domain::search::fts_query;
 use crate::domain::{
@@ -134,8 +136,8 @@ impl Store for SqliteStore {
         let result = self.conn.query_row(
             "INSERT INTO items
                 (id, kind, content_hash, plain_text, html, image_path, image_width,
-                 image_height, file_paths, source_app, created_at, last_copied_at)
-             VALUES (?1, ?2, ?3, nullif(?4, ''), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
+                 image_height, file_paths, source_app, created_at, last_copied_at, flavor)
+             VALUES (?1, ?2, ?3, nullif(?4, ''), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)
              ON CONFLICT (content_hash) DO UPDATE SET
                 last_copied_at = excluded.last_copied_at,
                 source_app = COALESCE(excluded.source_app, items.source_app)
@@ -151,7 +153,8 @@ impl Store for SqliteStore {
                 c.image.as_ref().map(|i| i.height),
                 files,
                 c.source_app,
-                c.at
+                c.at,
+                c.flavor().map(Flavor::as_str)
             ],
             |r| r.get(0),
         );
@@ -168,28 +171,77 @@ impl Store for SqliteStore {
         Ok(Recorded { id, inserted })
     }
 
-    fn search(
+    fn source_apps(&self) -> CoreResult<Vec<String>> {
+        self.conn
+            .prepare_cached(
+                "SELECT DISTINCT source_app FROM items WHERE source_app IS NOT NULL
+                 ORDER BY source_app COLLATE NOCASE",
+            )
+            .and_then(|mut stmt| stmt.query_map([], |r| r.get(0))?.collect())
+            .map_err(db_err)
+    }
+
+    fn next_unread_image(&self) -> CoreResult<Option<(String, Option<Vec<u8>>)>> {
+        // With files, the Finder adds only a picture of their icon.
+        let found: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT id, image_path FROM items
+                 WHERE image_text IS NULL AND image_path IS NOT NULL
+                   AND NOT (kind = 'files' AND source_app IS 'Finder')
+                 ORDER BY last_copied_at DESC, seq DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_err)?;
+        found
+            .map(|(id, path)| Ok((id, self.images.read(&path)?)))
+            .transpose()
+    }
+
+    fn set_image_text(&mut self, id: &str, text: &str) -> CoreResult<()> {
+        self.conn
+            .execute(
+                "UPDATE items SET image_text = ?2 WHERE id = ?1",
+                params![id, text],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    fn find(
         &self,
         query: Option<&str>,
-        pinned_only: bool,
+        filter: &Filter,
         limit: usize,
     ) -> CoreResult<Vec<ItemSummary>> {
         // The user's text only ever reaches SQLite as a bound parameter, and
         // `fts_query` quotes every token, so it cannot inject FTS5 syntax or
         // SQL (AD-8). Ordering is by recency, not relevance.
         let fts = query.and_then(fts_query);
-        let filter = if fts.is_some() {
-            "WHERE seq IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?3)
-               AND (?4 = 0 OR pinned = 1)"
+        let matches = if fts.is_some() {
+            "seq IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?3)"
         } else {
-            "WHERE (?3 IS NULL) AND (?4 = 0 OR pinned = 1)"
+            "?3 IS NULL"
         };
+        // Fixed texts only; the values are bound.
+        let of_type = match filter.kind {
+            None => "?7 IS NULL",
+            Some(TypeFilter::Text) => "?7 IS NULL AND kind IN ('text', 'html') AND flavor IS NULL",
+            Some(TypeFilter::Link | TypeFilter::Color) => "flavor = ?7",
+            Some(TypeFilter::Image) => "?7 IS NULL AND kind = 'image'",
+            Some(TypeFilter::File) => "?7 IS NULL AND kind = 'files'",
+        };
+        let flavor = filter.kind.and_then(TypeFilter::flavor).map(Flavor::as_str);
         let sql = format!(
             "SELECT id, kind, substr(ltrim(plain_text, ' ' || char(9, 10, 13)), 1, ?1), source_app,
                     created_at, last_copied_at, pinned,
-                    image_path, image_width, image_height, file_paths
+                    image_path, image_width, image_height, file_paths, flavor
              FROM items
-             {filter}
+             WHERE {matches} AND (?4 = 0 OR pinned = 1) AND {of_type}
+               AND (?5 IS NULL OR source_app = ?5)
+               AND (?6 IS NULL OR last_copied_at >= ?6)
              ORDER BY last_copied_at DESC, seq DESC
              LIMIT ?2"
         );
@@ -197,7 +249,15 @@ impl Store for SqliteStore {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let rows = stmt
             .query_map(
-                params![PREVIEW_FETCH_CHARS, limit, fts, pinned_only],
+                params![
+                    PREVIEW_FETCH_CHARS,
+                    limit,
+                    fts,
+                    filter.pinned_only,
+                    filter.app,
+                    filter.since,
+                    flavor
+                ],
                 SummaryRow::read,
             )
             .map_err(db_err)?;
@@ -345,7 +405,7 @@ impl Store for SqliteStore {
                     "DELETE FROM items WHERE id = ?1
                      RETURNING kind, content_hash, plain_text, html, file_paths, source_app,
                                created_at, last_copied_at, pinned,
-                               image_path, image_width, image_height",
+                               image_path, image_width, image_height, image_text, flavor",
                     [id],
                     |r| {
                         let item = DeletedItem {
@@ -357,6 +417,11 @@ impl Store for SqliteStore {
                                 html: r.get(3)?,
                                 ..ItemContent::default()
                             },
+                            image_text: r.get(12)?,
+                            flavor: r
+                                .get::<_, Option<String>>(13)?
+                                .as_deref()
+                                .and_then(Flavor::parse),
                             source_app: r.get(5)?,
                             created_at: r.get(6)?,
                             last_copied_at: r.get(7)?,
@@ -409,8 +474,9 @@ impl Store for SqliteStore {
             let result = self.conn.execute(
                 "INSERT INTO items
                     (id, kind, content_hash, plain_text, html, image_path, image_width,
-                     image_height, file_paths, source_app, created_at, last_copied_at, pinned)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                     image_height, file_paths, source_app, created_at, last_copied_at, pinned,
+                     image_text, flavor)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT DO NOTHING",
                 params![
                     item.id,
@@ -425,7 +491,9 @@ impl Store for SqliteStore {
                     item.source_app,
                     item.created_at,
                     item.last_copied_at,
-                    item.pinned
+                    item.pinned,
+                    item.image_text,
+                    item.flavor.map(Flavor::as_str)
                 ],
             );
             // Not inserted: nothing refers to the file just written.
@@ -476,6 +544,10 @@ impl SummaryRow {
                 id: r.get(0)?,
                 kind: ItemKind::Text,
                 preview: String::new(),
+                flavor: r
+                    .get::<_, Option<String>>(11)?
+                    .as_deref()
+                    .and_then(Flavor::parse),
                 image: read_image_ref(r, 7)?,
                 files: Vec::new(),
                 source_app: r.get(3)?,
@@ -500,11 +572,11 @@ impl SummaryRow {
     }
 }
 
-/// Reads `image_path, image_width, image_height` starting at column `first`.
 fn parse_kind(kind: &str) -> CoreResult<ItemKind> {
     ItemKind::parse(kind).ok_or_else(|| CoreError::Storage(format!("unknown item kind {kind:?}")))
 }
 
+/// Reads `image_path, image_width, image_height` starting at column `first`.
 fn read_image_ref(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Option<ImageRef>> {
     let Some(path) = r.get(first)? else {
         return Ok(None);

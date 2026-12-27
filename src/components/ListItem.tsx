@@ -3,6 +3,7 @@ import { moves } from "../motion";
 import { commandKey } from "../platform";
 import { relativeTime } from "../time";
 import { FileThumbnail } from "./FileThumbnail";
+import { Swatch } from "./FlavoredText";
 import { Highlight } from "./Highlight";
 import { PinIcon } from "./icons";
 import { ItemActions } from "./ItemActions";
@@ -49,6 +50,7 @@ export function ListItem({ item, selected, current, showActions, number, resets,
         {item.imageUrl && item.kind === "image" && (
           <img src={item.imageUrl} alt="" loading="lazy" draggable={false} />
         )}
+        {item.flavor === "color" && <Swatch color={item.preview} />}
         {item.kind === "files" && <FileThumbnail itemId={item.id} index={0} />}
         {number && <kbd className="number">{commandKey(String(number))}</kbd>}
         {item.pinned && <PinIcon label="Pinned" />}

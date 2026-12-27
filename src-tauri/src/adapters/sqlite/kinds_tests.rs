@@ -266,3 +266,92 @@ fn deleted_text_is_gone_from_the_disk() {
     s.delete(&[id]).unwrap();
     assert!(!on_disk());
 }
+
+#[test]
+fn filters_narrow_the_list_down() {
+    let (_dir, mut s) = temp_store();
+    let copy = |s: &mut SqliteStore, t: &str, app: &str, at| {
+        s.record(&NewCapture::text(t.into(), Some(app.into()), at))
+            .unwrap()
+            .id
+    };
+    copy(&mut s, "plain words", "Notes", 10);
+    copy(&mut s, "https://example.com", "Safari", 20);
+    copy(&mut s, "#F5B942", "Figma", 30);
+    s.record(&image(1, 40)).unwrap();
+    let found = |filter: Filter| -> Vec<String> {
+        let items = s.find(None, &filter, 10).unwrap();
+        items.into_iter().map(|i| i.preview).collect()
+    };
+    let of = |kind| Filter {
+        kind: Some(kind),
+        ..Filter::default()
+    };
+    assert_eq!(found(of(TypeFilter::Text)), ["plain words"]);
+    assert_eq!(found(of(TypeFilter::Link)), ["https://example.com"]);
+    assert_eq!(found(of(TypeFilter::Color)), ["#F5B942"]);
+    assert_eq!(found(of(TypeFilter::Image)), ["Image, 3 × 2"]);
+    assert!(found(of(TypeFilter::File)).is_empty());
+    let both = Filter {
+        app: Some("Safari".into()),
+        since: Some(20),
+        ..Filter::default()
+    };
+    assert_eq!(found(both.clone()), ["https://example.com"]);
+    let later = Filter {
+        since: Some(21),
+        ..both
+    };
+    assert!(found(later).is_empty());
+    let words = s.find(Some("exam"), &of(TypeFilter::Link), 10).unwrap();
+    assert_eq!(words[0].flavor, Some(Flavor::Link));
+    assert_eq!(
+        s.source_apps().unwrap(),
+        ["Figma", "Notes", "Preview", "Safari"]
+    );
+}
+
+#[test]
+fn text_in_pictures_is_found_until_the_picture_goes() {
+    let (_dir, mut s) = temp_store();
+    let id = s.record(&image(1, 5)).unwrap().id;
+    let (next, png) = s.next_unread_image().unwrap().unwrap();
+    assert_eq!((next.as_str(), png), (id.as_str(), Some(vec![1; 8])));
+    s.set_image_text(&id, "Invoice total").unwrap();
+    assert!(s.next_unread_image().unwrap().is_none());
+    let hits = |s: &SqliteStore| s.search(Some("invo"), false, 10).unwrap().len();
+    assert_eq!(hits(&s), 1);
+
+    let deleted = s.delete(std::slice::from_ref(&id)).unwrap();
+    assert_eq!(hits(&s), 0);
+    s.restore(&deleted).unwrap();
+    assert_eq!(hits(&s), 1);
+    // Copying it again does not lose the text either.
+    s.record(&image(1, 9)).unwrap();
+    assert_eq!(hits(&s), 1);
+    s.set_image_text("gone", "x").unwrap();
+}
+
+#[test]
+fn older_databases_get_flavors_and_the_new_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("magpie.db");
+    {
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(migrations::V1_FOR_TESTS).unwrap();
+        c.execute_batch(
+            "INSERT INTO items (id, kind, content_hash, plain_text, created_at, last_copied_at)
+             VALUES ('a', 'text', 'a', 'https://example.com', 1, 1),
+                    ('b', 'text', 'b', 'words', 2, 2);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+    let s = SqliteStore::open(&path).unwrap();
+    let items = s.list_recent(10).unwrap();
+    assert_eq!(
+        (items[0].flavor, items[1].flavor),
+        (None, Some(Flavor::Link))
+    );
+    assert_eq!(s.search(Some("example"), false, 10).unwrap().len(), 1);
+}
