@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use super::capture::lock;
 use crate::domain::Settings;
 use crate::domain::error::CoreResult;
+use crate::domain::item::MAX_ALL_IMAGES_BYTES;
 use crate::ports::Store;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -18,7 +19,7 @@ pub fn run<S: Store + ?Sized>(
 ) -> CoreResult<usize> {
     let cutoff = now.saturating_sub(settings.max_age_days.saturating_mul(DAY_MS));
     let max_items = usize::try_from(settings.max_items).unwrap_or(usize::MAX);
-    lock(store).prune(cutoff, max_items)
+    lock(store).prune(cutoff, max_items, MAX_ALL_IMAGES_BYTES)
 }
 
 #[cfg(test)]

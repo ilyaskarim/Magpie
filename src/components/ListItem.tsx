@@ -17,7 +17,7 @@ interface Props extends ItemProps {
 }
 
 /** One row of the list; the selected one shows more text and its actions. */
-export function ListItem({ item, selected, current, showActions, number, resets, query, now, onPaste, onPin }: Props) {
+export function ListItem({ item, selected, current, showActions, number, resets, query, now, visits, onPaste, onPin, onEdit, onLists }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const lastReset = useRef(-1);
   useEffect(() => {
@@ -40,6 +40,11 @@ export function ListItem({ item, selected, current, showActions, number, resets,
     >
       <div className="row-main">
         <div className="row-text">
+          {item.name && (
+            <b className="item-name">
+              <Highlight text={item.name} query={query} />
+            </b>
+          )}
           <span className="row-label">
             <Highlight text={item.preview} query={query} />
           </span>
@@ -51,11 +56,11 @@ export function ListItem({ item, selected, current, showActions, number, resets,
           <img src={item.imageUrl} alt="" loading="lazy" draggable={false} />
         )}
         {item.flavor === "color" && <Swatch color={item.preview} />}
-        {item.kind === "files" && <FileThumbnail itemId={item.id} index={0} />}
+        {item.kind === "files" && <FileThumbnail itemId={item.id} index={0} visits={visits} />}
         {number && <kbd className="number">{commandKey(String(number))}</kbd>}
         {item.pinned && <PinIcon label="Pinned" />}
       </div>
-      {showActions && <ItemActions pinned={item.pinned} onPaste={onPaste} onPin={onPin} />}
+      {showActions && <ItemActions pinned={item.pinned} onPaste={onPaste} onPin={onPin} onEdit={onEdit} onLists={onLists} />}
     </div>
   );
 }

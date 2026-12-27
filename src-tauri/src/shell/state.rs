@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use super::stack::StackState;
 use super::tray::ClickAction;
 use crate::adapters::sqlite::SqliteStore;
 use crate::domain::{DeletedItem, TargetApp};
@@ -44,6 +45,7 @@ pub struct AppState {
     pub tray_press: Mutex<Option<ClickAction>>,
     /// The global shortcut is released while a new one is recorded.
     pub recording_shortcut: Mutex<bool>,
+    pub stack: StackState,
 }
 
 impl AppState {
@@ -63,6 +65,7 @@ impl AppState {
             last_blur: Mutex::new(None),
             tray_press: Mutex::new(None),
             recording_shortcut: Mutex::new(false),
+            stack: StackState::default(),
         }
     }
 

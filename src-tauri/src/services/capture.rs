@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::domain::error::CoreResult;
+use crate::domain::item::MAX_IMAGE_BYTES;
 use crate::domain::privacy::should_capture;
 use crate::domain::{ClipboardContent, CoreError, NewCapture, Recorded, Settings};
 use crate::ports::{ClipboardReader, ClipboardSequence, ClipboardWatch, Frontmost, Store};
@@ -90,7 +91,13 @@ fn read_all<C: ClipboardReader + ?Sized>(reader: &C) -> ClipboardContent {
     ClipboardContent {
         text: or_skip(reader.text()),
         html: or_skip(reader.html()),
-        image: or_skip(reader.image()),
+        image: or_skip(reader.image()).filter(|i| {
+            let fits = i.image.png.len() <= MAX_IMAGE_BYTES;
+            if !fits {
+                eprintln!("capture: skipped a picture that is too large");
+            }
+            fits
+        }),
         files: or_skip(reader.files()),
     }
 }
@@ -107,7 +114,7 @@ pub fn watch<W, C, F, S>(
     own: &OwnWrites,
     settings: &dyn Fn() -> Settings,
     now: &dyn Fn() -> i64,
-    notify: &dyn Fn(),
+    notify: &dyn Fn(&Recorded),
 ) -> CoreResult<()>
 where
     W: ClipboardWatch + ?Sized,
@@ -117,7 +124,7 @@ where
 {
     watcher.watch(
         &mut || match capture_once(reader, frontmost, store, own, &settings(), now()) {
-            Ok(Some(_)) => notify(),
+            Ok(Some(recorded)) => notify(&recorded),
             Ok(None) => {}
             // Errors never contain clipboard contents.
             Err(e) => eprintln!("capture: {e}"),
@@ -406,7 +413,7 @@ mod tests {
             &OwnWrites::default(),
             &Settings::default,
             &|| 5,
-            &|| notified.set(notified.get() + 1),
+            &|_| notified.set(notified.get() + 1),
         )
         .unwrap();
         // Three changes of the same text: one row, bumped, each one notifies.
@@ -422,7 +429,7 @@ mod tests {
             &OwnWrites::default(),
             &Settings::default,
             &|| 6,
-            &|| skipped.set(skipped.get() + 1),
+            &|_| skipped.set(skipped.get() + 1),
         )
         .unwrap();
         assert_eq!(skipped.get(), 0);

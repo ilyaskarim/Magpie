@@ -365,7 +365,7 @@ ones where a reasonable person might have chosen differently:
 - **Alternatives:** bundling Tesseract, which is large and less accurate.
 - **Limits:** macOS only. Only pictures Magpie stores are read, not files it
   knows by path: opening those could make macOS ask for access to folders.
-  The icons the Finder adds to copied files are skipped. The main process
+  The main process
   uses more memory once the framework has been loaded.
 
 ### Settings follow the system
@@ -391,3 +391,45 @@ ones where a reasonable person might have chosen differently:
 - **Chosen:** Playwright (`tests/ui`), using the installed Chrome. GitHub runs
   them for every pull request, and the Rust checks on macOS and Windows.
 - **Limits:** they do not cover the real windows, focus or pasting.
+
+### Copied files are references, and a deleted original stays recognisable
+
+- **Chosen:** for a copied file Magpie keeps the path, a macOS bookmark (about
+  1 KB) and small pictures of the first three files. A renamed or moved file
+  is found through its bookmark, and the history then takes over the new path.
+  If the original is deleted for good, the item stays, marked "Original
+  deleted", but cannot be pasted. A disk that is not connected is told apart
+  from that. The owner approved this on 2026-12-27.
+- **Alternatives:** copying the files, which would double the disk space of
+  every copied video and keep files the user meant to delete.
+- The path is tried before the bookmark, because many apps save by putting a
+  new file in the old one's place.
+- Pictures are stored in full only where there is no file, such as
+  screenshots: at most 50 MB each and 1 GB together, after which the oldest
+  go. Pinned items and items in lists do not count. The icon the Finder adds
+  to copied files is no longer stored; pictures other apps add are, since
+  screenshot tools often copy a temporary file with them.
+- **Limits:** on Windows there are no bookmarks or kept pictures yet, so a
+  moved file counts as deleted.
+
+### Named lists keep their items, and edits replace the text
+
+- **Chosen:** an item can be in several lists. Items in lists are kept like
+  pinned ones: neither the limits nor "Clear history" remove them. Deleting a
+  list leaves its items in the history.
+- An edited text is stored as plain text, and copying that text again finds
+  the edited item. A name survives the item being copied again and is part of
+  the search.
+- Texts over 100,000 characters can only be named: the window gets no more
+  than that, so saving would cut them.
+
+### The Paste Stack watches Cmd+V instead of taking it over
+
+- **Chosen:** the next item always waits on the clipboard. A global monitor
+  notices Cmd+V, and 300 ms later the item after it is put there.
+- **Alternatives:** taking Cmd+V over with a hotkey and sending our own. A
+  fault in Magpie would then break pasting in every app.
+- **Limits:** macOS only. Nothing tells Magpie about "Paste" chosen from a
+  menu, or about keys typed in password fields, so the stack does not move on
+  after those. Two pastes within 300 ms paste the same item twice. Needs the
+  Accessibility permission, like pasting itself.

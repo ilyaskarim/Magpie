@@ -9,7 +9,13 @@ import { LineIcon, PinIcon } from "./icons";
 import { ItemActions } from "./ItemActions";
 import { optionId, type ItemProps } from "./items";
 
-function CardContent({ item, query }: { item: ItemSummary; query: string }) {
+interface ContentProps {
+  item: ItemSummary;
+  query: string;
+  visits: number;
+}
+
+function CardContent({ item, query, visits }: ContentProps) {
   if (item.flavor === "link") return <LinkText item={item} query={query} />;
   if (item.flavor === "color") {
     return (
@@ -30,7 +36,7 @@ function CardContent({ item, query }: { item: ItemSummary; query: string }) {
       if (item.fileCount === 1) {
         return (
           <div className="card-file">
-            <FileThumbnail itemId={item.id} index={0} size="card" fallback={<LineIcon name="file" size={28} />} />
+            <FileThumbnail itemId={item.id} index={0} visits={visits} size="card" fallback={<LineIcon name="file" size={28} />} />
             <span>{item.fileNames[0]}</span>
           </div>
         );
@@ -39,7 +45,7 @@ function CardContent({ item, query }: { item: ItemSummary; query: string }) {
         <ul className="card-files">
           {item.fileNames.map((name, i) => (
             <li key={i}>
-              <FileThumbnail itemId={item.id} index={i} fallback={<LineIcon name="file" />} />
+              <FileThumbnail itemId={item.id} index={i} visits={visits} fallback={<LineIcon name="file" />} />
               <span>{name}</span>
               {i === item.fileNames.length - 1 && item.fileCount > i + 1 && (
                 <small>+{item.fileCount - i - 1} more</small>
@@ -67,7 +73,7 @@ function CardContent({ item, query }: { item: ItemSummary; query: string }) {
 }
 
 /** One item in the preview panel. */
-export function PreviewCard({ item, selected, showActions, number, query, now, onPaste, onPin }: ItemProps) {
+export function PreviewCard({ item, selected, showActions, number, query, now, visits, onPaste, onPin }: ItemProps) {
   return (
     <div
       id={optionId(item.id)}
@@ -78,7 +84,12 @@ export function PreviewCard({ item, selected, showActions, number, query, now, o
       onClick={onPaste}
     >
       <div className="card-content">
-        <CardContent item={item} query={query} />
+        {item.name && (
+          <b className="item-name">
+            <Highlight text={item.name} query={query} />
+          </b>
+        )}
+        <CardContent item={item} query={query} visits={visits} />
       </div>
       <div className="card-footer">
         <span className="card-meta">

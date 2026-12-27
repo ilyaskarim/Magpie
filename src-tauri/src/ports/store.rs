@@ -43,6 +43,11 @@ pub trait Store {
         self.find(query, &filter, limit)
     }
 
+    /// One item. [`CoreError::NotFound`] if no item has this id.
+    ///
+    /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
+    fn summary(&self, id: &str) -> CoreResult<ItemSummary>;
+
     /// The names of the apps items were copied from, in alphabetical order.
     fn source_apps(&self) -> CoreResult<Vec<String>>;
 
@@ -95,8 +100,10 @@ pub trait Store {
 
     /// Removes unpinned items last copied before `cutoff`, and the oldest
     /// unpinned ones beyond the newest `max_items`, with their image files
-    /// (AD-5, AD-15). Returns how many were removed.
-    fn prune(&mut self, cutoff: i64, max_items: usize) -> CoreResult<usize>;
+    /// (AD-5, AD-15). The oldest pictures go too once all of them together
+    /// exceed `max_bytes`. Items in lists stay, like pinned ones. Returns how
+    /// many were removed.
+    fn prune(&mut self, cutoff: i64, max_items: usize, max_bytes: i64) -> CoreResult<usize>;
 
     /// The stored settings as JSON, or `None` if none were ever saved.
     fn load_settings(&self) -> CoreResult<Option<String>>;
@@ -143,6 +150,7 @@ pub mod fakes {
                 c.content_hash.clone(),
                 ItemSummary {
                     id: c.id.clone(),
+                    name: None,
                     kind: c.kind,
                     preview: label(c.kind, &c.plain_text, image.as_ref(), &c.files),
                     image,
@@ -251,7 +259,7 @@ pub mod fakes {
             unimplemented!("tested against SQLite")
         }
 
-        fn prune(&mut self, cutoff: i64, max_items: usize) -> CoreResult<usize> {
+        fn prune(&mut self, cutoff: i64, max_items: usize, _bytes: i64) -> CoreResult<usize> {
             let newest: Vec<String> = self
                 .search(None, false, usize::MAX)?
                 .into_iter()
@@ -264,6 +272,11 @@ pub mod fakes {
                 r.pinned || (r.last_copied_at >= cutoff && newest.contains(&r.id))
             });
             Ok(before - self.rows.len())
+        }
+
+        fn summary(&self, id: &str) -> CoreResult<ItemSummary> {
+            let found = self.rows.iter().find(|(_, r)| r.id == id);
+            found.map(|(_, r)| r.clone()).ok_or(CoreError::NotFound)
         }
 
         fn load_settings(&self) -> CoreResult<Option<String>> {

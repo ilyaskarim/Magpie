@@ -144,7 +144,7 @@ fn prune_removes_old_and_surplus_items_but_never_pinned_ones() {
     for at in 10..15 {
         s.record(&text(&format!("t{at}"), at)).unwrap();
     }
-    assert_eq!(s.prune(10, 3).unwrap(), 3);
+    assert_eq!(s.prune(10, 3, i64::MAX).unwrap(), 3);
     let left: Vec<_> = s
         .list_recent(10)
         .unwrap()
@@ -154,7 +154,7 @@ fn prune_removes_old_and_surplus_items_but_never_pinned_ones() {
     assert_eq!(left, ["t14", "t13", "t12", "Image, 3 × 2"]);
     assert_eq!(image_files(&dir), 1, "the pinned image stays");
     assert!(s.search(Some("t10"), false, 10).unwrap().is_empty());
-    assert_eq!(s.prune(10, 3).unwrap(), 0);
+    assert_eq!(s.prune(10, 3, i64::MAX).unwrap(), 0);
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn prune_ignores_a_missing_image_file() {
     let (dir, mut s) = temp_store();
     let r = s.record(&image(1, 1)).unwrap();
     std::fs::remove_file(dir.path().join(format!("images/{}.png", r.id))).unwrap();
-    assert_eq!(s.prune(5, 10).unwrap(), 1);
+    assert_eq!(s.prune(5, 10, i64::MAX).unwrap(), 1);
 }
 
 #[test]

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { clearHistory } from "../api";
 import { ErrorRow, Row } from "./settingsControls";
 
-/** Deletes everything but the pinned items, after asking once more. */
+/** Deletes everything but pinned items and those in lists, after asking once more. */
 export function ClearHistory() {
   const [asking, setAsking] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export function ClearHistory() {
       </Row>
       <ErrorRow error={error} />
       <div className="group-note" role="status">
-        {result ?? "Pinned items stay. This cannot be undone."}
+        {result ?? "Pinned items and items in lists stay. This cannot be undone."}
       </div>
     </section>
   );

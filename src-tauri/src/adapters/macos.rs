@@ -31,7 +31,7 @@ const ACTIVATION_POLL: Duration = Duration::from_millis(10);
 const SETTLE_DELAY: Duration = Duration::from_millis(60);
 
 /// `kVK_ANSI_V`, where V is on most keyboards.
-const USUAL_KEY_V: u16 = 9;
+pub(super) const USUAL_KEY_V: u16 = 9;
 
 /// The Privacy & Security > Accessibility pane. A local URL handled by the
 /// OS; nothing goes over the network.

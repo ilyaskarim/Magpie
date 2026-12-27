@@ -101,6 +101,72 @@ CREATE TRIGGER items_fts_au AFTER UPDATE OF plain_text, image_text ON items BEGI
 END;
 "#;
 
+/// Names, named lists, what is kept about copied files, and the sizes of
+/// pictures (filled in when the store opens).
+const V4: &str = r#"
+ALTER TABLE items ADD COLUMN name TEXT;
+ALTER TABLE items ADD COLUMN image_bytes INTEGER;
+
+-- Only the icon of a file, which the Finder adds. The files themselves go
+-- with the next sweep.
+UPDATE items SET image_path = NULL, image_width = NULL, image_height = NULL
+    WHERE kind = 'files' AND source_app = 'Finder';
+
+CREATE TABLE file_refs (
+    item_id   TEXT    NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+    position  INTEGER NOT NULL,
+    bookmark  BLOB,
+    thumbnail BLOB,
+    is_icon   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (item_id, position)
+);
+
+CREATE TABLE lists (
+    id       TEXT    PRIMARY KEY NOT NULL,
+    name     TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    position INTEGER NOT NULL
+);
+
+CREATE TABLE list_items (
+    list_id TEXT NOT NULL REFERENCES lists (id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+    PRIMARY KEY (list_id, item_id)
+);
+CREATE INDEX list_items_item ON list_items (item_id);
+
+DROP TRIGGER items_fts_ai;
+DROP TRIGGER items_fts_ad;
+DROP TRIGGER items_fts_au;
+DROP TABLE items_fts;
+
+CREATE VIRTUAL TABLE items_fts USING fts5(
+    plain_text,
+    image_text,
+    name,
+    content = 'items',
+    content_rowid = 'seq',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+INSERT INTO items_fts (items_fts) VALUES ('rebuild');
+
+CREATE TRIGGER items_fts_ai AFTER INSERT ON items BEGIN
+    INSERT INTO items_fts (rowid, plain_text, image_text, name)
+        VALUES (new.seq, new.plain_text, new.image_text, new.name);
+END;
+
+CREATE TRIGGER items_fts_ad AFTER DELETE ON items BEGIN
+    INSERT INTO items_fts (items_fts, rowid, plain_text, image_text, name)
+        VALUES ('delete', old.seq, old.plain_text, old.image_text, old.name);
+END;
+
+CREATE TRIGGER items_fts_au AFTER UPDATE OF plain_text, image_text, name ON items BEGIN
+    INSERT INTO items_fts (items_fts, rowid, plain_text, image_text, name)
+        VALUES ('delete', old.seq, old.plain_text, old.image_text, old.name);
+    INSERT INTO items_fts (rowid, plain_text, image_text, name)
+        VALUES (new.seq, new.plain_text, new.image_text, new.name);
+END;
+"#;
+
 /// Finds the links and colours among the items stored before V3.
 fn fill_flavors(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     let texts: Vec<(i64, String)> = tx
@@ -119,7 +185,7 @@ fn fill_flavors(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     Ok(())
 }
 
-const MIGRATIONS: &[&str] = &[V1, V2, V3];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
 
 /// The schema version this build expects.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;

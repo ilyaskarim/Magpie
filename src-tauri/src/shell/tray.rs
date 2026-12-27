@@ -12,8 +12,8 @@ use tauri::{
 };
 
 use super::state::AppState;
-use super::{app_name, settings, window};
-use crate::adapters::IS_MACOS;
+use super::{app_name, settings, stack, window};
+use crate::adapters::{IS_MACOS, WATCHES_PASTE};
 use crate::domain::Settings;
 use crate::services::capture::lock;
 
@@ -48,6 +48,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>, settings: &Settings) -> tauri::Res
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => window::show_preview(app),
+            "stack" => stack::toggle_soon(app),
             "pause" => settings::toggle_paused_soon(app),
             "settings" => window::show_list(app, window::View::Settings),
             "quit" => app.exit(0),
@@ -89,6 +90,9 @@ fn menu<R: Runtime>(app: &AppHandle<R>, settings: &Settings) -> tauri::Result<Me
     // Not every global shortcut can be shown as a menu shortcut.
     let open = MenuItem::with_id(app, "open", &open_text, true, Some(&settings.shortcut))
         .or_else(|_| item("open", &open_text))?;
+    let keys = Some(settings.stack_shortcut.as_str()).filter(|k| !k.is_empty());
+    let stack = MenuItem::with_id(app, "stack", "Paste Stack", true, keys)
+        .or_else(|_| item("stack", "Paste Stack"))?;
     let paused = MenuItem::with_id(app, "paused", "Capture is paused", false, None::<&str>)?;
     let pause = item(
         "pause",
@@ -106,9 +110,12 @@ fn menu<R: Runtime>(app: &AppHandle<R>, settings: &Settings) -> tauri::Result<Me
     if settings.paused {
         items.push(&paused);
     }
+    items.push(&open);
+    if WATCHES_PASTE {
+        items.push(&stack);
+    }
     items.extend([
-        &open as &dyn IsMenuItem<R>,
-        &pause,
+        &pause as &dyn IsMenuItem<R>,
         &settings_item,
         &separator,
         &quit,

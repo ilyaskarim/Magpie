@@ -13,8 +13,13 @@ interface Options {
   /** Only the panel has one. */
   largePreview?: LargePreviewState;
   toggleFilters: () => void;
+  nextView: () => void;
+  /** Opens the choice of lists for the selected items. */
+  pickLists: () => void;
+  /** Opens the editor for the selected item. */
+  editSelected: () => void;
   focusSearch: () => void;
-  /** False on the settings tab, where only Esc applies. */
+  /** False in the settings and while editing, where only Esc applies. */
   browsing: boolean;
 }
 
@@ -62,6 +67,10 @@ export function useKeyboard(options: Options) {
     }
     if (e.code === "KeyF") {
       if (!e.repeat) options.toggleFilters();
+      return true;
+    }
+    if (e.code === "KeyL" || e.code === "KeyE") {
+      if (!e.repeat) (e.code === "KeyL" ? options.pickLists : options.editSelected)();
       return true;
     }
     if (e.code === "KeyY" && largePreview) {
@@ -118,7 +127,7 @@ export function useKeyboard(options: Options) {
     if (e.key === "Tab") {
       if (onButton || (hasButtons && !e.shiftKey)) return;
       e.preventDefault();
-      history.toggleView();
+      options.nextView();
     } else if (e.key === "Enter") {
       if (onButton) return;
       e.preventDefault();

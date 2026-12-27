@@ -47,8 +47,8 @@ in the menu bar (macOS) or the system tray (Windows).
 - **Open the menu:** right-click the tray icon, or click the bird in either
   window. It pauses capture, opens the settings and quits.
 - **Paste an item:** click it, or select it with the arrow keys and press
-  <kbd>Enter</kbd>. Type to search, <kbd>Tab</kbd> switches between all and
-  pinned items, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> pins.
+  <kbd>Enter</kbd>. Type to search, <kbd>Tab</kbd> goes through all
+  items, pinned items and your lists, <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>P</kbd> pins.
   <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>9</kbd> pastes one of
   the first nine at once. Add <kbd>Shift</kbd> to leave out the formatting.
 - **Filter:** <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>F</kbd> narrows items down
@@ -62,10 +62,20 @@ in the menu bar (macOS) or the system tray (Windows).
   closes. "Clear history" is in the settings.
 - **Look closer:** <kbd>Space</kbd> in the panel shows the selected item large
   (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Y</kbd> while searching).
+- **Lists:** <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>L</kbd> puts the selected
+  items in named lists. They stay there, like pinned items.
+- **Name or edit:** <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>E</kbd> gives an item a
+  name and changes its text, or saves it as a new item.
+- **Paste Stack** (macOS): <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> or the
+  menu opens it. Copy several things, then press <kbd>Cmd</kbd>+<kbd>V</kbd>
+  once for each, in any app.
 - **Dismiss a window:** <kbd>Esc</kbd>, or click anywhere else.
 
-The shortcut, plain text, sounds, animations, limits, ignored apps and launch at login are in the
-Settings tab of the list. Ignoring apps does not work on Windows yet: Magpie
+Copied files are kept as references, not copies. If an original is deleted,
+its item stays, marked "Original deleted", but can no longer be pasted.
+
+The shortcuts, plain text, sounds, animations, limits, ignored apps and launch
+at login are in the Settings tab of the list. Ignoring apps does not work on Windows yet: Magpie
 cannot tell there which app a copy came from.
 
 To keep test runs away from your real history, a debug build can use a

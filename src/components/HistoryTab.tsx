@@ -9,11 +9,13 @@ import { FilterBar } from "./FilterBar";
 import { LineIcon } from "./icons";
 import { itemProps, LISTBOX_ID } from "./items";
 import { ListItem } from "./ListItem";
+import { ListPicker } from "./ListPicker";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { selectionText } from "./selectionText";
 import { SearchBox } from "./SearchBox";
+import { ViewTabs } from "./ViewTabs";
 
-/** The list of all or pinned items, with search. */
+/** The items of the chosen view, with search. */
 export function HistoryTab({ magpie }: { magpie: Magpie }) {
   const { history, paste, paused, error, fatal } = magpie;
   const { items } = history;
@@ -46,6 +48,7 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
           <LineIcon name={paused ? "play" : "pause"} />
         </button>
       </header>
+      {history.view !== "all" && <ViewTabs magpie={magpie} />}
       {magpie.filtersOpen && <FilterBar magpie={magpie} />}
       {paused && (
         <div className="paused-banner" role="status">
@@ -81,6 +84,7 @@ export function HistoryTab({ magpie }: { magpie: Magpie }) {
         )}
         <EmptyState magpie={magpie} />
       </div>
+      {magpie.picking && <ListPicker magpie={magpie} ids={magpie.picking} />}
       {selectionText(magpie) && (
         <div className="notice" role="status">
           {selectionText(magpie)}

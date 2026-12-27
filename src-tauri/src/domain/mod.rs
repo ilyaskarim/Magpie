@@ -1,10 +1,12 @@
 //! Pure domain types and rules. No Tauri, OS or SQLite types (AD-1).
 
 pub mod error;
+pub mod file_ref;
 pub mod filter;
 pub mod flavor;
 pub mod html;
 pub mod item;
+pub mod organize;
 pub mod privacy;
 pub mod search;
 pub mod settings;

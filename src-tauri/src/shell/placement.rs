@@ -50,6 +50,22 @@ const PREVIEW_SIDE_GAPS: f64 = 32.0;
 /// The list window, in logical pixels.
 const LIST: (f64, f64) = (380.0, 600.0);
 
+/// The Paste Stack, in logical pixels.
+const STACK: (f64, f64) = (300.0, 340.0);
+const STACK_GAP: f64 = 24.0;
+
+/// The Paste Stack opens at the top right, out of the way.
+pub fn stack_area(screen: &Screen) -> Area {
+    let unit = screen.unit;
+    let (width, height) = (STACK.0 * unit, STACK.1 * unit);
+    Area {
+        x: screen.work.x + screen.work.width - width - STACK_GAP * unit,
+        y: screen.work.y + STACK_GAP * unit,
+        width,
+        height,
+    }
+}
+
 /// The screen containing `point`, or the first one.
 pub fn screen_at(screens: &[Screen], point: (f64, f64)) -> Option<Screen> {
     screens

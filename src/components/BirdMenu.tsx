@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import { openWindow, quit } from "../api";
 import { useAppName } from "../appName";
 import type { Magpie } from "../hooks/useMagpie";
+import { toggleStack } from "../stackApi";
 import { BirdIcon, LineIcon } from "./icons";
 
 interface Props {
@@ -74,6 +75,16 @@ export function BirdMenu({ magpie, offerPreview }: Props) {
             >
               <span>Open {name}</span>
               <span className="menu-hint">{settings?.shortcutMenuLabel}</span>
+            </button>
+          )}
+          {settings?.offersStack && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={run(() => toggleStack().catch(console.error))}
+            >
+              <span>Paste Stack</span>
+              <span className="menu-hint">{settings.stackShortcutMenuLabel}</span>
             </button>
           )}
           <button type="button" role="menuitem" onClick={run(magpie.togglePaused)}>

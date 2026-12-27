@@ -1,4 +1,4 @@
-//! The two windows are created once at startup and then only shown and
+//! The list and the panel are created once at startup and then only shown and
 //! hidden, never destroyed, so they appear instantly. Only one is visible at
 //! a time.
 
@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, Window, WindowEvent};
 
 use super::error::AppResult;
 use super::state::{AppState, Blur};
-use super::{EVENT_WINDOW_SHOWN, hotkey, placement, screens};
+use super::{EVENT_WINDOW_SHOWN, hotkey, placement, screens, stack};
 use crate::adapters::{IS_MACOS, SystemFrontmost, round_corners};
 use crate::domain::TargetApp;
 use crate::ports::Frontmost;
@@ -26,6 +26,7 @@ const SAME_VISIT: Duration = Duration::from_secs(1);
 
 const LIST_CORNER: f64 = 12.0;
 const PREVIEW_CORNER: f64 = 16.0;
+const STACK_CORNER: f64 = 14.0;
 
 /// Which part of the window to show; sent with `window-shown`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -35,9 +36,13 @@ pub enum View {
     Settings,
 }
 
-/// One-time setup of both windows, on the main thread.
+/// One-time setup of the windows, on the main thread.
 pub fn prepare<R: Runtime>(app: &AppHandle<R>) {
-    for (label, corner) in [(LIST, LIST_CORNER), (PREVIEW, PREVIEW_CORNER)] {
+    for (label, corner) in [
+        (LIST, LIST_CORNER),
+        (PREVIEW, PREVIEW_CORNER),
+        (stack::STACK, STACK_CORNER),
+    ] {
         if let Some(w) = app.get_webview_window(label) {
             round_corners(&w, corner);
             let _ = w.hide();
@@ -160,6 +165,13 @@ pub fn toggle_preview<R: Runtime>(app: &AppHandle<R>) {
 }
 
 pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    // The stack stays while the user works in other apps.
+    if window.label() == stack::STACK {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+        }
+        return;
+    }
     match event {
         // Closing just hides; quitting is done from a menu.
         WindowEvent::CloseRequested { api, .. } => api.prevent_close(),

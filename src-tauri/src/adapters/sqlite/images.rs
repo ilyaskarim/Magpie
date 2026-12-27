@@ -31,6 +31,12 @@ impl ImageFiles {
         self.root.join(relative).is_file()
     }
 
+    /// Its size in bytes; 0 if it is gone.
+    pub fn size(&self, relative: &str) -> i64 {
+        std::fs::metadata(self.root.join(relative))
+            .map_or(0, |m| i64::try_from(m.len()).unwrap_or(i64::MAX))
+    }
+
     /// Writes under a temporary name first, so an interrupted write never
     /// leaves a truncated file at `relative`; the sweep clears leftovers.
     pub fn write(&self, relative: &str, png: &[u8]) -> CoreResult<()> {

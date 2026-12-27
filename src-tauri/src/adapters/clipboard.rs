@@ -143,7 +143,17 @@ impl ClipboardWriter for SystemClipboard {
     fn write(&self, content: &ItemContent) -> CoreResult<()> {
         // Checked before the clipboard is cleared: pasting files that are
         // gone would silently leave it empty.
-        let files = existing_files(&content.files)?;
+        let files = match existing_files(&content.files) {
+            // The picture that was copied with the files stands in for them.
+            Err(_) if content.image.is_some() => {
+                let picture = ItemContent {
+                    image: content.image.clone(),
+                    ..ItemContent::default()
+                };
+                return self.write(&picture);
+            }
+            files => files?,
+        };
 
         #[cfg(windows)]
         if let (Some(image), true) = (&content.image, files.is_empty()) {

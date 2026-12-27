@@ -98,7 +98,13 @@ impl SettingsService {
         }
         new.validate(self.mac)
             .and_then(|()| effects.apply(&old, &new))
-            .map_err(|e| self.name_kept_shortcut(e, &old))?;
+            .map_err(|e| {
+                if old.shortcut == new.shortcut {
+                    e
+                } else {
+                    self.name_kept_shortcut(e, &old)
+                }
+            })?;
         let saved = new
             .to_json()
             .and_then(|json| lock(store).save_settings(&json));

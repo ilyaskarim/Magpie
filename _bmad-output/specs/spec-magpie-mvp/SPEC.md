@@ -69,6 +69,18 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
 - **CAP-17**
   - **intent:** Searching also finds pictures by the words in them (macOS).
   - **success:** A copied screenshot is found by a word in it shortly after the copy. The text is read on the Mac, and deleted with the picture.
+- **CAP-18**
+  - **intent:** A copied file is kept as a reference, never as a copy, and stays recognisable after its original is gone.
+  - **success:** A renamed or moved file still pastes (macOS). A deleted one is marked "Original deleted" and shows the picture kept when it was copied. A disk that is not connected is not reported as a deletion. Stored pictures stay under 50 MB each and 1 GB together.
+- **CAP-19**
+  - **intent:** The user can sort items into named lists.
+  - **success:** Cmd/Ctrl+L puts the selected items in lists, or takes them out. Tab goes through all, pinned and each list. Items in a list are never removed by limits or "Clear history", and undoing a deletion brings an item back to its lists.
+- **CAP-20**
+  - **intent:** The user can name any item and edit the text of text items.
+  - **success:** Cmd/Ctrl+E changes the saved copy or adds a new item. The name is found by the search. An unsaved edit survives the window hiding.
+- **CAP-21**
+  - **intent:** A Paste Stack collects what is copied and pastes it again one by one (macOS).
+  - **success:** Each Cmd+V in any app pastes the next item, first or last copied first; "Paste rest" pastes what is left at once. The items stay in the history.
 
 ## Constraints
 

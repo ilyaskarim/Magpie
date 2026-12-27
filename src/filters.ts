@@ -37,9 +37,11 @@ function startOf(date: DateFilter): number {
   return day.getTime();
 }
 
-export function toFilter(filters: Filters, pinnedOnly: boolean): Filter {
+/** `view` is "all", "pinned" or the id of a list. */
+export function toFilter(filters: Filters, view: string): Filter {
   return {
-    pinnedOnly,
+    pinnedOnly: view === "pinned",
+    list: view === "all" || view === "pinned" ? null : view,
     type: filters.type,
     app: filters.app,
     since: filters.date && startOf(filters.date),

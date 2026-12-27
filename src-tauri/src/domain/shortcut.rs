@@ -5,6 +5,7 @@ use super::error::{CoreError, CoreResult};
 
 /// Cmd+Shift+V on macOS, Ctrl+Shift+V on Windows.
 pub const DEFAULT_SHORTCUT: &str = "CmdOrCtrl+Shift+V";
+pub const DEFAULT_STACK_SHORTCUT: &str = "CmdOrCtrl+Shift+C";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Parts {

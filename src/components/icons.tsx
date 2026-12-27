@@ -5,6 +5,9 @@ const PIN =
 
 const LINES = {
   chevron: "M4.5 6.5 8 10l3.5-3.5",
+  plus: "M8 3v10M3 8h10",
+  check: "M3.5 8.5l3 3 6-7",
+  close: "M4 4l8 8M12 4l-8 8",
   filter: "M2 4h12M4.5 8h7M7 12h2",
   file: "M4 2h5l3.5 3.5V14H4zM9 2v3.5h3.5",
   history: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.2l2.2 1.3",

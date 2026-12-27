@@ -3,20 +3,24 @@ import { useAppName } from "../appName";
 import { useLargePreview } from "../hooks/useLargePreview";
 import { useMagpie } from "../hooks/useMagpie";
 import { useItemMotion } from "../hooks/useItemMotion";
+import { usePanelSize } from "../hooks/usePanelSize";
 import { useNumbersShown } from "../hooks/useNumbersShown";
 import { useViewSwitch } from "../hooks/useViewSwitch";
 import { moves } from "../motion";
 import { BirdMenu } from "./BirdMenu";
 import { commandKey } from "../platform";
+import { Editor } from "./Editor";
 import { EmptyState } from "./EmptyState";
 import { FilterBar } from "./FilterBar";
 import { LineIcon } from "./icons";
 import { itemProps, LISTBOX_ID, optionId } from "./items";
 import { LargePreview } from "./LargePreview";
+import { ListPicker } from "./ListPicker";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { PreviewCard } from "./PreviewCard";
 import { PreviewStatus } from "./PreviewStatus";
 import { SearchBox } from "./SearchBox";
+import { ViewTabs } from "./ViewTabs";
 
 /** The strip's side padding. */
 const EDGE = 16;
@@ -27,7 +31,9 @@ export function PreviewWindow() {
   const largePreview = useLargePreview();
   const magpie = useMagpie(true, undefined, largePreview);
   const numbersShown = useNumbersShown();
-  const { history, paste, fatal } = magpie;
+  const { history, paste, fatal, editing, picking } = magpie;
+  const expanded = largePreview.open || editing !== null;
+  usePanelSize(expanded);
   const stripRef = useRef<HTMLDivElement>(null);
   const cardsRef = useViewSwitch(history);
   useItemMotion(history);
@@ -54,27 +60,20 @@ export function PreviewWindow() {
 
   const current = items.find((i) => i.id === selectedId);
   return (
-    <main className={largePreview.open ? "preview-window expanded" : "preview-window"}>
+    <main className={expanded ? "preview-window expanded" : "preview-window"}>
       <h1 className="visually-hidden">{name} preview</h1>
-      {largePreview.open && current && (
-        <LargePreview key={current.id} item={current} now={history.now} />
+      {editing ? (
+        <Editor key={editing.id} magpie={magpie} item={editing} />
+      ) : (
+        largePreview.open &&
+        current && (
+          <LargePreview key={current.id} item={current} now={history.now} visits={magpie.visits} />
+        )
       )}
-      <header className="preview-bar">
+      <header className="preview-bar" inert={editing !== null}>
         <BirdMenu magpie={magpie} />
         <SearchBox magpie={magpie} />
-        {(["all", "pinned"] as const).map((view) => (
-          <button
-            key={view}
-            type="button"
-            className="view-button"
-            tabIndex={-1}
-            aria-pressed={history.view === view}
-            onMouseDown={(e) => e.preventDefault()} // keep focus in the search box
-            onClick={() => history.showView(view)}
-          >
-            {view === "all" ? "All" : "Pinned"}
-          </button>
-        ))}
+        <ViewTabs magpie={magpie} offerAll />
         <button
           type="button"
           className="view-button filter-button"
@@ -93,6 +92,7 @@ export function PreviewWindow() {
       </header>
       <div
         className="strip"
+        inert={editing !== null}
         ref={stripRef}
         // A plain mouse wheel only turns one way; the strip only scrolls the
         // other.
@@ -126,6 +126,7 @@ export function PreviewWindow() {
         )}
         <EmptyState magpie={magpie} />
       </div>
+      {picking && <ListPicker magpie={magpie} ids={picking} />}
     </main>
   );
 }

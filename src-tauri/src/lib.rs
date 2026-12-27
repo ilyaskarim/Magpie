@@ -17,7 +17,7 @@ mod shell;
 use tauri::Manager;
 
 use shell::state::AppState;
-use shell::{commands, hotkey, tray, window};
+use shell::{commands, hotkey, organize, stack, tray, window};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -55,6 +55,19 @@ pub fn run() {
             commands::item_text,
             commands::delete_items,
             commands::undo_delete,
+            organize::lists,
+            organize::create_list,
+            organize::rename_list,
+            organize::delete_list,
+            organize::lists_with,
+            organize::set_in_list,
+            organize::edit_item,
+            stack::stack,
+            stack::toggle_stack,
+            stack::close_stack,
+            stack::set_stack_order,
+            stack::restart_stack,
+            stack::paste_rest_of_stack,
             commands::clear_history,
             window::set_preview_expanded,
             commands::return_to_previous_app,
@@ -84,7 +97,7 @@ pub fn run() {
             window::prepare(handle);
             tray::create(handle, &settings)?;
 
-            if let Err(e) = hotkey::register(handle, &settings.shortcut) {
+            if let Err(e) = hotkey::register_all(handle, &settings) {
                 // Not fatal: the tray still opens the windows. Most likely
                 // another app already owns the shortcut.
                 eprintln!("{e}");
@@ -92,8 +105,8 @@ pub fn run() {
 
             if let Ok(store) = &state.store {
                 shell::start_retention_timer(handle, store.clone());
-                let recognizer = shell::start_recognizer(handle, store.clone());
-                shell::start_watcher(handle, store.clone(), recognizer);
+                let reader = shell::start_reader(handle, store.clone());
+                shell::start_watcher(handle, store.clone(), reader);
             }
             Ok(())
         });

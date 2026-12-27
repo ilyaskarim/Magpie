@@ -8,17 +8,25 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use super::error::{AppError, AppResult};
+use super::hotkey::Action;
+use super::stack::OwnPaste;
 use super::state::{AppState, SharedStore};
 use super::{emit_history_changed, hotkey, settings, window};
 use crate::adapters::clipboard::SystemClipboard;
-use crate::adapters::{IS_MACOS, SystemPaster, SystemPlayer, SystemThumbnailer};
+use crate::adapters::{
+    IS_MACOS, SystemFileLocator, SystemPaster, SystemPlayer, SystemThumbnailer, WATCHES_PASTE,
+};
+use crate::domain::file_ref::FileState;
 use crate::domain::filter::Filter;
 use crate::domain::flavor::Flavor;
 use crate::domain::item::file_name;
 use crate::domain::sound::{SoundKind, SoundName};
 use crate::domain::{ItemSummary, Settings, shortcut};
-use crate::ports::{ClipboardWriter, Paster, SoundPlayer, Store, Thumbnailer};
+use crate::ports::{
+    ClipboardWriter, FileLocator, FileStore, Paster, SoundPlayer, Store, Thumbnailer,
+};
 use crate::services::capture::lock;
+use crate::services::files;
 use crate::services::now_ms;
 use crate::services::paste::{self, CopiedOnlyReason, PasteOutcome};
 use crate::services::sound;
@@ -39,6 +47,8 @@ pub struct ItemSummaryDto {
     pub kind: &'static str,
     /// "link" or "color", for text that is nothing else.
     pub flavor: Option<&'static str>,
+    /// The user's own name for it.
+    pub name: Option<String>,
     pub preview: String,
     /// Absolute path of the image file, for the asset protocol.
     pub image_path: Option<String>,
@@ -70,6 +80,7 @@ impl ItemSummaryDto {
             id: i.id,
             kind: i.kind.as_str(),
             flavor: i.flavor.map(Flavor::as_str),
+            name: i.name,
             preview: i.preview,
             source_app: i.source_app,
             created_at: i.created_at,
@@ -79,7 +90,7 @@ impl ItemSummaryDto {
     }
 }
 
-fn store(state: &AppState) -> AppResult<&SharedStore> {
+pub(super) fn store(state: &AppState) -> AppResult<&SharedStore> {
     state
         .store
         .as_ref()
@@ -186,7 +197,7 @@ pub fn clear_history(app: AppHandle, state: State<'_, AppState>) -> AppResult<us
 }
 
 fn clear_history_impl(state: &AppState) -> AppResult<usize> {
-    let removed = lock(store(state)?).prune(i64::MAX, 0)?;
+    let removed = lock(store(state)?).prune(i64::MAX, 0, 0)?;
     lock(&state.deleted).clear();
     Ok(removed)
 }
@@ -216,11 +227,14 @@ impl ThumbnailSize {
 #[serde(rename_all = "camelCase")]
 pub struct ThumbnailDto {
     /// A `data:` address.
-    url: String,
+    url: Option<String>,
     is_icon: bool,
+    /// Why there is only a kept picture: "deleted" or "offline".
+    missing: Option<&'static str>,
 }
 
-/// A picture of the file at `index` of a files item, or `None`. The UI names
+/// A picture of the file at `index` of a files item, or `None`; of a file
+/// that is gone, the one kept when it was copied. The UI names
 /// an item, never a path, so it can only ask for files that were copied.
 #[tauri::command]
 pub async fn file_thumbnail(
@@ -234,6 +248,7 @@ pub async fn file_thumbnail(
         file_thumbnail_impl(
             &app.state::<AppState>(),
             &SystemThumbnailer,
+            &SystemFileLocator,
             &id,
             index,
             size,
@@ -242,22 +257,34 @@ pub async fn file_thumbnail(
     .await?
 }
 
-fn file_thumbnail_impl<T: Thumbnailer>(
+fn file_thumbnail_impl<T: Thumbnailer, L: FileLocator>(
     state: &AppState,
     thumbnailer: &T,
+    locator: &L,
     id: &str,
     index: usize,
     size: ThumbnailSize,
 ) -> AppResult<Option<ThumbnailDto>> {
-    // Bound first so the store lock is released before the slow part.
-    let files = lock(store(state)?).get_files(id)?;
-    let Some(file) = files.get(index) else {
-        return Ok(None);
+    let store = store(state)?;
+    let (picture, missing) = match files::follow(&**store, locator, id)?.get(index) {
+        None => return Ok(None),
+        Some(FileState::Found(path)) => {
+            let made = thumbnailer.thumbnail(Path::new(path), size.points())?;
+            (made, None)
+        }
+        Some(gone) => {
+            let kept = lock(store).file_ref(id, index)?.and_then(|f| f.thumbnail);
+            let offline = *gone == FileState::Offline;
+            (kept, Some(if offline { "offline" } else { "deleted" }))
+        }
     };
-    let found = thumbnailer.thumbnail(Path::new(file), size.points())?;
-    Ok(found.map(|t| ThumbnailDto {
-        url: format!("data:image/png;base64,{}", STANDARD.encode(t.png)),
-        is_icon: t.is_icon,
+    if picture.is_none() && missing.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(ThumbnailDto {
+        is_icon: picture.as_ref().is_some_and(|t| t.is_icon),
+        url: picture.map(|t| format!("data:image/png;base64,{}", STANDARD.encode(t.png))),
+        missing,
     }))
 }
 
@@ -332,6 +359,14 @@ pub fn paste_items(
     plain: bool,
 ) -> AppResult<PasteOutcomeDto> {
     let clipboard = SystemClipboard::new()?;
+    for id in &ids {
+        // Files that moved are pasted from where they are now. An item that
+        // is gone is reported below.
+        if let Err(e) = files::follow(&**store(&state)?, &SystemFileLocator, id) {
+            eprintln!("paste: {e}");
+        }
+    }
+    let own_paste = OwnPaste::begin(&app);
     let result = paste_items_impl(
         &state,
         &ids,
@@ -342,6 +377,7 @@ pub fn paste_items(
         &|| window::hide(&app),
         &SystemPlayer,
     );
+    own_paste.end(matches!(result, Ok(PasteOutcomeDto::Pasted)));
     // The item moved to the top, or vanished: either way the list changed
     // (AD-2).
     emit_history_changed(&app);
@@ -491,6 +527,12 @@ pub struct SettingsDto {
     shortcut_menu_label: String,
     /// Why the shortcut does not work, if it does not.
     shortcut_problem: Option<String>,
+    /// "Off" if there is none.
+    stack_shortcut_label: String,
+    stack_shortcut_menu_label: String,
+    stack_shortcut_problem: Option<String>,
+    /// Whether this system can have a Paste Stack.
+    offers_stack: bool,
 }
 
 impl From<Settings> for SettingsDto {
@@ -499,6 +541,16 @@ impl From<Settings> for SettingsDto {
             shortcut_label: shortcut::label(&settings.shortcut, IS_MACOS),
             shortcut_menu_label: shortcut::menu_label(&settings.shortcut, IS_MACOS),
             shortcut_problem: None,
+            stack_shortcut_label: match settings.stack_shortcut.as_str() {
+                "" => "Off".into(),
+                keys => shortcut::label(keys, IS_MACOS),
+            },
+            stack_shortcut_menu_label: match settings.stack_shortcut.as_str() {
+                "" => String::new(),
+                keys => shortcut::menu_label(keys, IS_MACOS),
+            },
+            stack_shortcut_problem: None,
+            offers_stack: WATCHES_PASTE,
             settings,
         }
     }
@@ -509,6 +561,7 @@ impl From<Settings> for SettingsDto {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct SettingsPatch {
     shortcut: Option<String>,
+    stack_shortcut: Option<String>,
     launch_at_login: Option<bool>,
     plain_text: Option<bool>,
     animations: Option<bool>,
@@ -529,6 +582,7 @@ impl SettingsPatch {
             }
         }
         set(&mut s.shortcut, self.shortcut);
+        set(&mut s.stack_shortcut, self.stack_shortcut);
         set(&mut s.launch_at_login, self.launch_at_login);
         set(&mut s.plain_text, self.plain_text);
         set(&mut s.animations, self.animations);
@@ -548,7 +602,8 @@ impl SettingsPatch {
 pub fn get_settings(app: AppHandle, state: State<'_, AppState>) -> SettingsDto {
     settings::follow_login_item(&app);
     SettingsDto {
-        shortcut_problem: hotkey::problem(&app),
+        shortcut_problem: hotkey::problem(&app, Action::Preview),
+        stack_shortcut_problem: hotkey::problem(&app, Action::Stack),
         ..state.settings.snapshot().into()
     }
 }
@@ -695,31 +750,51 @@ mod tests {
         struct Fake;
         impl Thumbnailer for Fake {
             fn thumbnail(&self, file: &Path, points: u32) -> CoreResult<Option<Thumbnail>> {
-                assert_eq!((file, points), (Path::new("/b.mov"), 420));
+                assert!(file.ends_with("b.mov"));
                 Ok(Some(Thumbnail {
-                    png: b"png".to_vec(),
+                    png: if points == 420 { "png" } else { "kept" }.into(),
                     is_icon: false,
                 }))
             }
         }
+        impl FileLocator for Fake {
+            fn bookmark(&self, _file: &Path) -> Option<Vec<u8>> {
+                None
+            }
+            fn resolve(&self, _bookmark: &[u8]) -> Option<std::path::PathBuf> {
+                None
+            }
+        }
         let dir = tempfile::tempdir().unwrap();
         let (state, text) = sqlite_state(&dir);
+        let movie = dir.path().join("b.mov");
+        std::fs::write(&movie, "x").unwrap();
         let content = ClipboardContent {
-            files: vec!["/a.png".into(), "/b.mov".into()],
+            files: vec![movie.to_str().unwrap().into()],
             ..ClipboardContent::default()
         };
         let capture = NewCapture::from_clipboard(content, None, 3).unwrap();
         let id = lock(store(&state).unwrap()).record(&capture).unwrap().id;
+        let thumbnail = |id: &str, index| {
+            file_thumbnail_impl(&state, &Fake, &Fake, id, index, ThumbnailSize::Card)
+        };
+        let json = |found| serde_json::to_value(found).unwrap();
 
-        let found = file_thumbnail_impl(&state, &Fake, &id, 1, ThumbnailSize::Card).unwrap();
-        let json = serde_json::to_value(found).unwrap();
-        assert_eq!(json["url"], "data:image/png;base64,cG5n");
-        assert_eq!(json["isIcon"], false);
-        for (id, index) in [(&id, 2), (&text, 0)] {
-            let none = file_thumbnail_impl(&state, &Fake, id, index, ThumbnailSize::Card).unwrap();
-            assert!(none.is_none());
+        let found = json(thumbnail(&id, 0).unwrap());
+        assert_eq!(found["url"], "data:image/png;base64,cG5n");
+        assert_eq!(found["isIcon"], false);
+        assert!(found["missing"].is_null());
+        for (id, index) in [(&id, 1), (&text, 0)] {
+            assert!(thumbnail(id, index).unwrap().is_none());
         }
-        assert!(file_thumbnail_impl(&state, &Fake, "gone", 0, ThumbnailSize::Card).is_err());
+        assert!(thumbnail("gone", 0).is_err());
+
+        // Once the file is deleted, the picture kept earlier is shown.
+        files::keep_once(&**store(&state).unwrap(), &Fake, &Fake).unwrap();
+        std::fs::remove_file(&movie).unwrap();
+        let found = json(thumbnail(&id, 0).unwrap());
+        assert_eq!(found["url"], "data:image/png;base64,a2VwdA==");
+        assert_eq!(found["missing"], "deleted");
     }
 
     #[test]
@@ -767,6 +842,7 @@ mod tests {
     #[test]
     fn dto_is_camel_case_with_lowercase_kind() {
         let item = ItemSummary {
+            name: None,
             flavor: None,
             id: "x".into(),
             kind: ItemKind::Text,
@@ -788,7 +864,8 @@ mod tests {
         assert_eq!(json["sourceApp"], "Notes");
         assert_eq!(json["lastCopiedAt"], 2);
         assert_eq!(json["createdAt"], 1);
-        assert_eq!(json["imagePath"], "/root/images/x.png");
+        let picture = Path::new("/root").join("images/x.png");
+        assert_eq!(json["imagePath"], picture.to_str().unwrap());
         assert_eq!(json["fileNames"], serde_json::json!(["a", "b", "c"]));
         assert_eq!(json["fileCount"], 4);
     }

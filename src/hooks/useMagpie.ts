@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { onWindowShown, startupError, type ShownView } from "../api";
+import { onWindowShown, startupError, type ItemSummary, type ShownView } from "../api";
 import { setPaused } from "../settingsApi";
 import { NO_FILTERS } from "../filters";
 import { setAnimations } from "../motion";
@@ -7,6 +7,7 @@ import { useDeletion } from "./useDeletion";
 import { useHistory } from "./useHistory";
 import { useKeyboard } from "./useKeyboard";
 import type { LargePreviewState } from "./useLargePreview";
+import { useLists } from "./useLists";
 import { usePaste } from "./usePaste";
 import { useSettings } from "./useSettings";
 
@@ -33,7 +34,12 @@ export function useMagpie(
   const paused = settings?.paused ?? false;
   const animations = settings?.animations ?? false;
   useEffect(() => setAnimations(animations), [animations]);
-  
+  const { lists, nextView } = useLists(history);
+  // The items whose lists are being chosen, and the item being edited.
+  const [picking, setPicking] = useState<string[] | null>(null);
+  const [editing, setEditing] = useState<ItemSummary | null>(null);
+  // Counts how often the window was shown.
+  const [visits, setVisits] = useState(0);
 
   const togglePaused = useCallback(() => {
     setActionError(null);
@@ -50,7 +56,31 @@ export function useMagpie(
     }
     setFiltersOpen(!filtersOpen);
   }, [filtersOpen, setFilters, focusSearch]);
-  useKeyboard({ history, paste, deletion, largePreview, toggleFilters, focusSearch, browsing });
+  const closePicker = useCallback(() => {
+    setPicking(null);
+    focusSearch();
+  }, [focusSearch]);
+  // Once the search box can take the focus again.
+  const closeEditor = useCallback(() => {
+    setEditing(null);
+    window.setTimeout(focusSearch);
+  }, [focusSearch]);
+
+  useKeyboard({
+    history,
+    paste,
+    deletion,
+    largePreview,
+    toggleFilters,
+    nextView,
+    pickLists: () => history.selectedIds.length && setPicking(history.selectedIds),
+    editSelected: () => {
+      if (history.selectedIds.length > 1) return;
+      setEditing(history.items.find((i) => i.id === history.selectedId) ?? null);
+    },
+    focusSearch,
+    browsing: browsing && !editing,
+  });
 
   useEffect(() => {
     startupError()
@@ -67,6 +97,8 @@ export function useMagpie(
       setActionError(null);
       setMenuOpen(false);
       setFiltersOpen(false);
+      setPicking(null);
+      setVisits((n) => n + 1);
       // A fresh start each time: empty query, All view, first item (AD-17).
       applyFilter("", "all", NO_FILTERS);
       onShown?.(view);
@@ -90,6 +122,14 @@ export function useMagpie(
     focusSearch,
     filtersOpen,
     toggleFilters,
+    lists,
+    picking,
+    setPicking,
+    closePicker,
+    editing,
+    setEditing,
+    closeEditor,
+    visits,
   };
 }
 

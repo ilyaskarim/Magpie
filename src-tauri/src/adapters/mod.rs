@@ -11,9 +11,13 @@ pub const IS_MACOS: bool = cfg!(target_os = "macos");
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+mod macos_files;
+#[cfg(target_os = "macos")]
 mod macos_keyboard;
 #[cfg(target_os = "macos")]
 mod macos_login;
+#[cfg(target_os = "macos")]
+mod macos_paste_watch;
 #[cfg(target_os = "macos")]
 mod macos_thumbnails;
 #[cfg(target_os = "macos")]
@@ -22,6 +26,10 @@ mod macos_ui;
 mod macos_vision;
 #[cfg(target_os = "macos")]
 pub use macos::{SystemFrontmost, SystemPaster};
+#[cfg(target_os = "macos")]
+pub use macos_files::SystemFileLocator;
+#[cfg(target_os = "macos")]
+pub use macos_paste_watch::{start_paste_watch, stop_paste_watch};
 #[cfg(target_os = "macos")]
 pub use macos_thumbnails::SystemThumbnailer;
 #[cfg(target_os = "macos")]
@@ -47,6 +55,34 @@ pub use windows::{SystemFrontmost, SystemPaster, SystemPlayer};
 /// Not implemented on this platform: files show their names only.
 #[cfg(not(target_os = "macos"))]
 pub struct SystemThumbnailer;
+
+/// Not implemented on this platform: a moved file counts as deleted.
+#[cfg(not(target_os = "macos"))]
+pub struct SystemFileLocator;
+
+#[cfg(not(target_os = "macos"))]
+impl crate::ports::FileLocator for SystemFileLocator {
+    fn bookmark(&self, _file: &std::path::Path) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn resolve(&self, _bookmark: &[u8]) -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+/// Whether Magpie can notice pasting in other apps, which the Paste Stack
+/// needs.
+pub const WATCHES_PASTE: bool = cfg!(target_os = "macos");
+
+#[cfg(not(target_os = "macos"))]
+pub fn start_paste_watch(_pasted: impl Fn() + Send + 'static) {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn stop_paste_watch() {}
+
+/// Whether bookmarks and pictures of copied files are kept.
+pub const KEEPS_FILES: bool = cfg!(target_os = "macos");
 
 /// Not implemented on this platform: no text is found in pictures.
 #[cfg(not(target_os = "macos"))]

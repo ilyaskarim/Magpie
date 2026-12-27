@@ -20,11 +20,15 @@ export interface ItemProps {
   now: number;
   onPaste: () => void;
   onPin: () => void;
+  onEdit: () => void;
+  onLists: () => void;
+  /** Changes each time the window is shown. */
+  visits: number;
 }
 
 /** The props of the item at `index`, the same in the panel and the list. */
 export function itemProps(
-  { history, paste }: Magpie,
+  { history, paste, setEditing, setPicking, visits }: Magpie,
   item: ItemSummary,
   index: number,
   numbersShown: boolean,
@@ -41,5 +45,8 @@ export function itemProps(
       void paste.paste([item.id]);
     },
     onPin: () => void history.togglePin([item.id]),
+    onEdit: () => setEditing(item),
+    onLists: () => setPicking([item.id]),
+    visits,
   };
 }

@@ -3,7 +3,7 @@ import { moves } from "../motion";
 import type { History, View } from "./useHistory";
 
 /**
- * Slides the items in when All or Pinned has been chosen, once its items are
+ * Slides the items in when another view has been chosen, once its items are
  * there. Searching does not animate: it would flicker with every key.
  */
 export function useViewSwitch({ view, resets }: History) {
@@ -16,7 +16,7 @@ export function useViewSwitch({ view, resets }: History) {
     if (shown.current === viewRef.current) return;
     shown.current = viewRef.current;
     if (!moves()) return;
-    const from = viewRef.current === "pinned" ? 24 : -24;
+    const from = viewRef.current === "all" ? -24 : 24;
     ref.current?.animate(
       [
         { opacity: 0, transform: `translateX(${from}px)` },

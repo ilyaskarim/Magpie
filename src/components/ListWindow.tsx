@@ -1,16 +1,17 @@
 import { useCallback, useState } from "react";
 import type { ShownView } from "../api";
 import { useMagpie } from "../hooks/useMagpie";
+import { Editor } from "./Editor";
 import { HistoryTab } from "./HistoryTab";
 import { LineIcon, PinIcon } from "./icons";
 import { SettingsTab } from "./SettingsTab";
 
-/** The window under the tray icon: history, pinned items and settings. */
+/** The window under the tray icon: history, lists and settings. */
 export function ListWindow() {
   const [showSettings, setShowSettings] = useState(false);
   const onShown = useCallback((view: ShownView) => setShowSettings(view === "settings"), []);
   const magpie = useMagpie(!showSettings, onShown);
-  const { history } = magpie;
+  const { history, editing } = magpie;
 
   const tabs = [
     {
@@ -23,12 +24,12 @@ export function ListWindow() {
       },
     },
     {
-      label: "Pinned",
+      label: "Lists",
       icon: <PinIcon />,
-      current: !showSettings && history.view === "pinned",
+      current: !showSettings && history.view !== "all",
       open: () => {
         setShowSettings(false);
-        history.showView("pinned");
+        if (history.view === "all") history.showView("pinned");
       },
     },
     {
@@ -44,7 +45,13 @@ export function ListWindow() {
 
   return (
     <main className="list-window">
-      {showSettings ? <SettingsTab settings={magpie.settings} /> : <HistoryTab magpie={magpie} />}
+      {showSettings ? (
+        <SettingsTab settings={magpie.settings} />
+      ) : editing ? (
+        <Editor key={editing.id} magpie={magpie} item={editing} />
+      ) : (
+        <HistoryTab magpie={magpie} />
+      )}
       <nav className="tabs">
         {tabs.map((tab) => (
           <button

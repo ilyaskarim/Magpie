@@ -19,8 +19,18 @@ function pressedShortcut(e: KeyboardEvent): string {
     .join("+");
 }
 
-/** Shows the shortcut; a click records a new one. */
-export function ShortcutField({ label, problem }: { label: string; problem: string | null }) {
+interface Props {
+  name: string;
+  setting: "shortcut" | "stackShortcut";
+  /** The current keys, e.g. "⌘ ⇧ V". */
+  label: string;
+  problem: string | null;
+  /** Offers to have no shortcut. */
+  onTurnOff?: () => void;
+}
+
+/** Shows a shortcut; a click records a new one. */
+export function ShortcutField({ name, setting, label, problem, onTurnOff }: Props) {
   const [recording, setRecording] = useState(false);
   const { error: saveError, setError, save } = useSave();
   const error = saveError ?? problem;
@@ -54,16 +64,21 @@ export function ShortcutField({ label, problem }: { label: string; problem: stri
     if (MODIFIER_KEYS.includes(e.key)) return;
     const shortcut = e.key === "Escape" ? null : pressedShortcut(e);
     await stop();
-    if (shortcut) await save({ shortcut });
+    if (shortcut) await save({ [setting]: shortcut });
   };
 
   return (
     <>
-      <Row label="Preview shortcut">
+      <Row label={name}>
+        {onTurnOff && (
+          <button type="button" className="link" aria-label={`Turn off: ${name}`} onClick={onTurnOff}>
+            Turn off
+          </button>
+        )}
         <button
           type="button"
           className={`shortcut${recording ? " recording" : ""}${error ? " invalid" : ""}`}
-          aria-label={`Preview shortcut, ${recording ? "press new keys" : label}`}
+          aria-label={`${name}, ${recording ? "press new keys" : label}`}
           onClick={start}
           onBlur={() => void stop()}
           onKeyDown={(e) => void onKeyDown(e)}

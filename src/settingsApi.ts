@@ -8,6 +8,8 @@ export type SoundKind = "copy" | "paste";
 export interface Settings {
   /** For the backend, e.g. "CmdOrCtrl+Shift+V". */
   shortcut: string;
+  /** Opens the Paste Stack; empty if it has no shortcut. */
+  stackShortcut: string;
   launchAtLogin: boolean;
   /** Always paste text without its formatting. */
   plainText: boolean;
@@ -28,6 +30,12 @@ export interface SettingsView extends Settings {
   shortcutMenuLabel: string;
   /** Why the shortcut does not work, if it does not. */
   shortcutProblem: string | null;
+  /** "Off" if there is none. */
+  stackShortcutLabel: string;
+  stackShortcutMenuLabel: string;
+  stackShortcutProblem: string | null;
+  /** Whether this system can have a Paste Stack. */
+  offersStack: boolean;
 }
 
 export function getSettings(): Promise<SettingsView> {

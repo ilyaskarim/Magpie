@@ -4,9 +4,11 @@
 pub mod commands;
 pub mod error;
 pub mod hotkey;
+pub mod organize;
 mod placement;
 mod screens;
 pub mod settings;
+pub mod stack;
 pub mod state;
 pub mod tray;
 pub mod window;
@@ -20,10 +22,12 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::adapters::clipboard::{SystemClipboard, SystemWatcher};
 use crate::adapters::sqlite::SqliteStore;
 use crate::adapters::{
-    IS_MACOS, RECOGNIZES_TEXT, SystemFrontmost, SystemPlayer, SystemTextRecognizer,
+    IS_MACOS, KEEPS_FILES, RECOGNIZES_TEXT, SystemFileLocator, SystemFrontmost, SystemPlayer,
+    SystemTextRecognizer, SystemThumbnailer,
 };
-use crate::domain::Settings;
+use crate::domain::error::CoreResult;
 use crate::domain::sound::SoundKind;
+use crate::domain::{Recorded, Settings};
 use crate::services;
 use crate::services::paste::OwnWrites;
 use crate::services::settings::SettingsService;
@@ -117,25 +121,36 @@ pub fn start_retention_timer<R: Runtime>(app: &AppHandle<R>, store: SharedStore)
     }
 }
 
-/// Searches stored pictures for text on a thread of its own: first those from
+/// Looks at the next stored item that still needs it: files first, which may
+/// soon be moved or deleted, then pictures with text. Returns whether there
+/// was one.
+fn read_one(store: &SharedStore) -> CoreResult<bool> {
+    let store = &**store;
+    Ok(
+        (KEEPS_FILES && services::files::keep_once(store, &SystemFileLocator, &SystemThumbnailer)?)
+            || (RECOGNIZES_TEXT && services::recognition::run_once(store, &SystemTextRecognizer)?),
+    )
+}
+
+/// Looks closer at stored items on a thread of its own: first those from
 /// earlier, then whenever something is sent to the returned channel.
-pub fn start_recognizer<R: Runtime>(app: &AppHandle<R>, store: SharedStore) -> Sender<()> {
+pub fn start_reader<R: Runtime>(app: &AppHandle<R>, store: SharedStore) -> Sender<()> {
     let (wake, woken) = channel();
-    if !RECOGNIZES_TEXT {
+    if !RECOGNIZES_TEXT && !KEEPS_FILES {
         return wake;
     }
     let app = app.clone();
     let spawned = std::thread::Builder::new()
-        .name("text-recognizer".into())
+        .name("item-reader".into())
         .spawn(move || {
             loop {
                 let mut found = false;
                 loop {
-                    match services::recognition::run_once(&*store, &SystemTextRecognizer) {
+                    match read_one(&store) {
                         Ok(true) => found = true,
                         Ok(false) => break,
                         Err(e) => {
-                            eprintln!("could not search pictures for text: {e}");
+                            eprintln!("could not look closer at an item: {e}");
                             break;
                         }
                     }
@@ -149,7 +164,7 @@ pub fn start_recognizer<R: Runtime>(app: &AppHandle<R>, store: SharedStore) -> S
             }
         });
     if let Err(e) = spawned {
-        eprintln!("could not start the text recognizer: {e}");
+        eprintln!("could not start looking closer at items: {e}");
     }
     wake
 }
@@ -164,10 +179,11 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore, recorde
             let state = app.state::<AppState>();
             let settings = || state.settings.snapshot();
             // Runs once per recorded copy, after the store lock is released.
-            let notify = || {
+            let notify = |copy: &Recorded| {
                 services::sound::play(&SystemPlayer, &settings(), SoundKind::Copy);
                 emit_history_changed(&app);
                 run_retention(&app, &store);
+                stack::copied(&app, copy);
                 // Fails only where nothing listens.
                 let _ = recorded.send(());
             };

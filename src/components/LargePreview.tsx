@@ -16,7 +16,7 @@ function FullText({ item }: { item: ItemSummary }) {
   );
 }
 
-function LargeContent({ item }: { item: ItemSummary }) {
+function LargeContent({ item, visits }: { item: ItemSummary; visits: number }) {
   if (item.flavor === "color") {
     return (
       <div className="large-color">
@@ -40,6 +40,7 @@ function LargeContent({ item }: { item: ItemSummary }) {
               <FileThumbnail
                 itemId={item.id}
                 index={i}
+                visits={visits}
                 size={item.fileCount === 1 ? "full" : "card"}
                 fallback={<LineIcon name="file" size={48} />}
               />
@@ -60,14 +61,15 @@ function LargeContent({ item }: { item: ItemSummary }) {
 }
 
 /** The selected item, large, above the cards. */
-export function LargePreview({ item, now }: { item: ItemSummary; now: number }) {
+export function LargePreview({ item, now, visits }: { item: ItemSummary; now: number; visits: number }) {
   const shown = item.fileNames.length;
   return (
     <section className="large-preview" aria-label="Large preview">
       <div className="large-content">
-        <LargeContent item={item} />
+        <LargeContent item={item} visits={visits} />
       </div>
       <footer>
+        {item.name && <b className="item-name">{item.name}</b>}
         {item.sourceApp && <b>{item.sourceApp}</b>}
         <span>{relativeTime(item.lastCopiedAt, now)}</span>
         {item.kind === "image" && <span>{item.preview}</span>}

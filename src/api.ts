@@ -12,6 +12,8 @@ export interface ItemSummary {
   kind: ItemKind;
   /** Text that is one link or one colour code. */
   flavor: "link" | "color" | null;
+  /** The user's own name for it. */
+  name: string | null;
   /** One-line label: text of at most 200 characters, a file name or a size. */
   preview: string;
   /** Asset-protocol address of an image item's picture. */
@@ -35,6 +37,8 @@ export type TypeFilter = "text" | "link" | "color" | "image" | "file";
 /** Mirrors `Filter`; null allows everything. */
 export interface Filter {
   pinnedOnly: boolean;
+  /** The id of a named list. */
+  list: string | null;
   type: TypeFilter | null;
   app: string | null;
   /** Unix milliseconds UTC. */
@@ -77,9 +81,12 @@ export function itemText(id: string): Promise<string | null> {
 export type ThumbnailSize = "row" | "card" | "full";
 
 export interface Thumbnail {
-  url: string;
+  /** Null if there is no picture of a file that is gone. */
+  url: string | null;
   /** Only the icon of the file's type, not a picture of its contents. */
   isIcon: boolean;
+  /** Why it is only the picture kept when the file was copied. */
+  missing: "deleted" | "offline" | null;
 }
 
 /** A picture of one file of an item; null if there is none. */

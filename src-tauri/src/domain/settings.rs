@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::error::{CoreError, CoreResult};
-use super::shortcut::{self, DEFAULT_SHORTCUT};
+use super::shortcut::{self, DEFAULT_SHORTCUT, DEFAULT_STACK_SHORTCUT};
 use super::sound::SoundName;
 
 pub const MAX_AGE_DAYS: i64 = 3_650;
@@ -14,6 +14,8 @@ pub const MAX_ITEMS: i64 = 100_000;
 pub struct Settings {
     /// Opens the preview panel, e.g. `CmdOrCtrl+Shift+V`.
     pub shortcut: String,
+    /// Opens the Paste Stack; empty if it has no shortcut.
+    pub stack_shortcut: String,
     pub launch_at_login: bool,
     /// Always paste text without its formatting.
     pub plain_text: bool,
@@ -35,6 +37,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             shortcut: DEFAULT_SHORTCUT.into(),
+            stack_shortcut: DEFAULT_STACK_SHORTCUT.into(),
             launch_at_login: false,
             plain_text: false,
             animations: true,
@@ -53,6 +56,14 @@ impl Settings {
     /// Checks every value; the error is a sentence for the user.
     pub fn validate(&self, mac: bool) -> CoreResult<()> {
         shortcut::validate(&self.shortcut, mac)?;
+        if !self.stack_shortcut.is_empty() {
+            shortcut::validate(&self.stack_shortcut, mac)?;
+            if self.has_same_shortcuts(mac) {
+                return Err(CoreError::Shortcut(
+                    "The panel and the Paste Stack need different shortcuts.".into(),
+                ));
+            }
+        }
         let reject = |message: &str| Err(CoreError::Settings(message.into()));
         if !(1..=MAX_AGE_DAYS).contains(&self.max_age_days) {
             return reject("Enter a number of days from 1 to 3,650.");
@@ -64,6 +75,11 @@ impl Settings {
             return reject("The volume goes from 0 to 100.");
         }
         Ok(())
+    }
+
+    /// The same keys can be written in two ways, but have one label.
+    fn has_same_shortcuts(&self, mac: bool) -> bool {
+        shortcut::label(&self.shortcut, mac) == shortcut::label(&self.stack_shortcut, mac)
     }
 
     /// Trims app names and drops empty and repeated ones.
@@ -89,7 +105,11 @@ impl Settings {
     /// Reads stored settings; missing fields get their default. `None` if the
     /// text is not valid settings.
     pub fn from_json(json: &str, mac: bool) -> Option<Self> {
-        let settings: Self = serde_json::from_str(json).ok()?;
+        let mut settings: Self = serde_json::from_str(json).ok()?;
+        // Settings from before the Paste Stack can already use its keys.
+        if settings.has_same_shortcuts(mac) {
+            settings.stack_shortcut.clear();
+        }
         settings.validate(mac).ok()?;
         Some(settings)
     }
@@ -192,5 +212,19 @@ mod tests {
         };
         s.normalize();
         assert_eq!(s.ignored_apps, ["Signal", "Mail"]);
+    }
+
+    #[test]
+    fn two_shortcuts_never_share_their_keys() {
+        let taken = Settings {
+            shortcut: "Cmd+Shift+KeyC".into(),
+            ..Settings::default()
+        };
+        assert!(taken.validate(true).is_err());
+        // Stored before there was a Paste Stack: the panel keeps its keys.
+        let old = r#"{"shortcut":"Cmd+Shift+KeyC"}"#;
+        let settings = Settings::from_json(old, true).unwrap();
+        assert_eq!(settings.shortcut, "Cmd+Shift+KeyC");
+        assert_eq!(settings.stack_shortcut, "");
     }
 }

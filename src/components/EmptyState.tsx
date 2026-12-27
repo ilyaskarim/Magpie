@@ -34,6 +34,10 @@ export function EmptyState({ magpie }: { magpie: Magpie }) {
     title = "No pinned items";
     text = `Select an item and press ${commandKey("P")} to keep it here.`;
   }
+  if (!isFiltered(history.filters) && !history.query.trim() && magpie.lists.some((l) => l.id === history.view)) {
+    title = "This list is empty";
+    text = `Select an item and press ${commandKey("L")} to add it.`;
+  }
   return (
     <div className="empty">
       <h2>{title}</h2>

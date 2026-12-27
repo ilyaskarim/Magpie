@@ -1,10 +1,14 @@
 //! SQLite history store (AD-16): `seq` primary key, stable `id`, FTS5 index
 //! kept in sync by triggers, WAL journal.
 
+mod files;
 mod images;
 #[cfg(test)]
 mod kinds_tests;
 mod migrations;
+mod organize;
+#[cfg(test)]
+mod organize_tests;
 
 use std::path::Path;
 
@@ -19,13 +23,20 @@ use crate::domain::{
     CoreError, DeletedItem, ImageData, ImageRef, ItemContent, ItemKind, ItemSummary, NewCapture,
     Recorded,
 };
-use crate::ports::Store;
+use crate::ports::{Organizer, Store};
 use images::ImageFiles;
 
 /// Characters fetched from SQLite per row (after trimming leading space, tab,
 /// LF and CR) before the domain caps the preview, so a 1 MB item is never
 /// loaded for a list.
 const PREVIEW_FETCH_CHARS: i64 = 2000;
+
+/// The columns [`SummaryRow::read`] expects; `?1` is [`PREVIEW_FETCH_CHARS`].
+const SELECT_SUMMARY: &str = "
+    SELECT id, kind, substr(ltrim(plain_text, ' ' || char(9, 10, 13)), 1, ?1), source_app,
+           created_at, last_copied_at, pinned,
+           image_path, image_width, image_height, file_paths, flavor, name
+    FROM items";
 
 pub(crate) fn db_err(e: rusqlite::Error) -> CoreError {
     CoreError::Storage(e.to_string())
@@ -50,6 +61,9 @@ impl SqliteStore {
             .map_err(db_err)?;
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(db_err)?;
+        // Deleting an item takes what refers to it along.
+        conn.pragma_update(None, "foreign_keys", true)
+            .map_err(db_err)?;
         // Deleted content is overwritten, not just marked as free: it may be
         // a password. Returns the resulting setting as a row.
         let _secure: i64 = conn
@@ -63,7 +77,27 @@ impl SqliteStore {
         )
         .map_err(db_err)?;
         let images = ImageFiles::open(path.parent().unwrap_or(Path::new("")))?;
-        Ok(Self { conn, images })
+        let store = Self { conn, images };
+        store.fill_image_sizes().map_err(db_err)?;
+        Ok(store)
+    }
+
+    /// For pictures stored before their size was.
+    fn fill_image_sizes(&self) -> rusqlite::Result<()> {
+        let unknown: Vec<String> = self
+            .conn
+            .prepare(
+                "SELECT image_path FROM items WHERE image_path IS NOT NULL AND image_bytes IS NULL",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        for path in unknown {
+            self.conn.execute(
+                "UPDATE items SET image_bytes = ?2 WHERE image_path = ?1",
+                params![path, self.images.size(&path)],
+            )?;
+        }
+        Ok(())
     }
 
     /// Deletes image files that no row refers to (AD-5), left behind by a
@@ -129,15 +163,15 @@ impl Store for SqliteStore {
         // it a new `seq`. On a dedupe hit only the recency and source change;
         // an unknown source keeps the known one.
         let files = (!c.files.is_empty())
-            .then(|| serde_json::to_string(&c.files))
-            .transpose()
-            .map_err(|e| CoreError::Storage(e.to_string()))?;
+            .then(|| to_json(&c.files))
+            .transpose()?;
         let (image_path, new_file) = self.save_image(c)?;
         let result = self.conn.query_row(
             "INSERT INTO items
                 (id, kind, content_hash, plain_text, html, image_path, image_width,
-                 image_height, file_paths, source_app, created_at, last_copied_at, flavor)
-             VALUES (?1, ?2, ?3, nullif(?4, ''), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)
+                 image_height, file_paths, source_app, created_at, last_copied_at, flavor,
+                 image_bytes)
+             VALUES (?1, ?2, ?3, nullif(?4, ''), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13)
              ON CONFLICT (content_hash) DO UPDATE SET
                 last_copied_at = excluded.last_copied_at,
                 source_app = COALESCE(excluded.source_app, items.source_app)
@@ -154,7 +188,8 @@ impl Store for SqliteStore {
                 files,
                 c.source_app,
                 c.at,
-                c.flavor().map(Flavor::as_str)
+                c.flavor().map(Flavor::as_str),
+                c.image.as_ref().map(byte_count)
             ],
             |r| r.get(0),
         );
@@ -168,7 +203,25 @@ impl Store for SqliteStore {
             }
         };
         let inserted = id == c.id;
+        if !inserted && !c.files.is_empty() {
+            // The same path can be another file by now: look at it again.
+            self.conn
+                .execute("DELETE FROM file_refs WHERE item_id = ?1", [&id])
+                .map_err(db_err)?;
+        }
         Ok(Recorded { id, inserted })
+    }
+
+    fn summary(&self, id: &str) -> CoreResult<ItemSummary> {
+        self.conn
+            .prepare_cached(&format!("{SELECT_SUMMARY} WHERE id = ?2"))
+            .and_then(|mut stmt| {
+                stmt.query_row(params![PREVIEW_FETCH_CHARS, id], SummaryRow::read)
+                    .optional()
+            })
+            .map_err(db_err)?
+            .ok_or(CoreError::NotFound)?
+            .into_summary()
     }
 
     fn source_apps(&self) -> CoreResult<Vec<String>> {
@@ -182,13 +235,11 @@ impl Store for SqliteStore {
     }
 
     fn next_unread_image(&self) -> CoreResult<Option<(String, Option<Vec<u8>>)>> {
-        // With files, the Finder adds only a picture of their icon.
         let found: Option<(String, String)> = self
             .conn
             .query_row(
                 "SELECT id, image_path FROM items
                  WHERE image_text IS NULL AND image_path IS NOT NULL
-                   AND NOT (kind = 'files' AND source_app IS 'Finder')
                  ORDER BY last_copied_at DESC, seq DESC LIMIT 1",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
@@ -235,13 +286,11 @@ impl Store for SqliteStore {
         };
         let flavor = filter.kind.and_then(TypeFilter::flavor).map(Flavor::as_str);
         let sql = format!(
-            "SELECT id, kind, substr(ltrim(plain_text, ' ' || char(9, 10, 13)), 1, ?1), source_app,
-                    created_at, last_copied_at, pinned,
-                    image_path, image_width, image_height, file_paths, flavor
-             FROM items
+            "{SELECT_SUMMARY}
              WHERE {matches} AND (?4 = 0 OR pinned = 1) AND {of_type}
                AND (?5 IS NULL OR source_app = ?5)
                AND (?6 IS NULL OR last_copied_at >= ?6)
+               AND (?8 IS NULL OR id IN (SELECT item_id FROM list_items WHERE list_id = ?8))
              ORDER BY last_copied_at DESC, seq DESC
              LIMIT ?2"
         );
@@ -256,7 +305,8 @@ impl Store for SqliteStore {
                     filter.pinned_only,
                     filter.app,
                     filter.since,
-                    flavor
+                    flavor,
+                    filter.list
                 ],
                 SummaryRow::read,
             )
@@ -365,22 +415,29 @@ impl Store for SqliteStore {
         Ok(())
     }
 
-    fn prune(&mut self, cutoff: i64, max_items: usize) -> CoreResult<usize> {
+    fn prune(&mut self, cutoff: i64, max_items: usize, max_bytes: i64) -> CoreResult<usize> {
         let max = i64::try_from(max_items).unwrap_or(i64::MAX);
         let tx = self.conn.transaction().map_err(db_err)?;
         let removed: Vec<Option<String>> = tx
             .prepare_cached(
-                "DELETE FROM items WHERE pinned = 0 AND (
-                    last_copied_at < ?1
-                    OR seq IN (
-                        SELECT seq FROM items WHERE pinned = 0
-                        ORDER BY last_copied_at DESC, seq DESC LIMIT -1 OFFSET ?2
-                    )
+                "WITH loose AS (
+                    SELECT seq, last_copied_at, image_bytes,
+                           row_number() OVER newest AS place,
+                           sum(coalesce(image_bytes, 0)) OVER newest AS bytes
+                    FROM items
+                    WHERE pinned = 0 AND id NOT IN (SELECT item_id FROM list_items)
+                    WINDOW newest AS (ORDER BY last_copied_at DESC, seq DESC
+                                      ROWS UNBOUNDED PRECEDING)
+                 )
+                 DELETE FROM items WHERE seq IN (
+                    SELECT seq FROM loose
+                    WHERE last_copied_at < ?1 OR place > ?2
+                       OR (bytes > ?3 AND image_bytes > 0)
                  )
                  RETURNING image_path",
             )
             .and_then(|mut stmt| {
-                stmt.query_map(params![cutoff, max], |r| r.get(0))?
+                stmt.query_map(params![cutoff, max, max_bytes], |r| r.get(0))?
                     .collect()
             })
             .map_err(db_err)?;
@@ -400,12 +457,18 @@ impl Store for SqliteStore {
         let mut image_paths = Vec::new();
         let tx = self.conn.transaction().map_err(db_err)?;
         for id in ids {
+            // Read first: they go with the item.
+            let file_refs = files::read_refs(&tx, id).map_err(db_err)?;
+            let lists = tx
+                .prepare_cached("SELECT list_id FROM list_items WHERE item_id = ?1")
+                .and_then(|mut stmt| stmt.query_map([id], |r| r.get(0))?.collect())
+                .map_err(db_err)?;
             let row = tx
                 .query_row(
                     "DELETE FROM items WHERE id = ?1
                      RETURNING kind, content_hash, plain_text, html, file_paths, source_app,
                                created_at, last_copied_at, pinned,
-                               image_path, image_width, image_height, image_text, flavor",
+                               image_path, image_width, image_height, image_text, flavor, name",
                     [id],
                     |r| {
                         let item = DeletedItem {
@@ -417,6 +480,9 @@ impl Store for SqliteStore {
                                 html: r.get(3)?,
                                 ..ItemContent::default()
                             },
+                            name: r.get(14)?,
+                            lists: Vec::new(),
+                            file_refs: Vec::new(),
                             image_text: r.get(12)?,
                             flavor: r
                                 .get::<_, Option<String>>(13)?
@@ -437,6 +503,8 @@ impl Store for SqliteStore {
             let Some((mut item, kind, files, image)) = row else {
                 continue;
             };
+            item.lists = lists;
+            item.file_refs = file_refs;
             item.kind = parse_kind(&kind)?;
             item.content.files = parse_files(files)?;
             if let Some(image) = image {
@@ -463,9 +531,8 @@ impl Store for SqliteStore {
     fn restore(&mut self, items: &[DeletedItem]) -> CoreResult<()> {
         for item in items {
             let files = (!item.content.files.is_empty())
-                .then(|| serde_json::to_string(&item.content.files))
-                .transpose()
-                .map_err(|e| CoreError::Storage(e.to_string()))?;
+                .then(|| to_json(&item.content.files))
+                .transpose()?;
             let image = item.content.image.as_ref();
             let path = image.map(|_| ImageFiles::relative_path(&item.id));
             if let (Some(image), Some(path)) = (image, &path) {
@@ -475,8 +542,9 @@ impl Store for SqliteStore {
                 "INSERT INTO items
                     (id, kind, content_hash, plain_text, html, image_path, image_width,
                      image_height, file_paths, source_app, created_at, last_copied_at, pinned,
-                     image_text, flavor)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                     image_text, flavor, name, image_bytes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                         ?16, ?17)
                  ON CONFLICT DO NOTHING",
                 params![
                     item.id,
@@ -493,7 +561,9 @@ impl Store for SqliteStore {
                     item.last_copied_at,
                     item.pinned,
                     item.image_text,
-                    item.flavor.map(Flavor::as_str)
+                    item.flavor.map(Flavor::as_str),
+                    item.name,
+                    image.map(byte_count)
                 ],
             );
             // Not inserted: nothing refers to the file just written.
@@ -502,7 +572,13 @@ impl Store for SqliteStore {
             {
                 self.images.delete(path);
             }
-            result.map_err(db_err)?;
+            if result.map_err(db_err)? == 0 {
+                continue;
+            }
+            files::insert_refs(&self.conn, &item.id, &item.file_refs).map_err(db_err)?;
+            for list in &item.lists {
+                self.set_in_list(list, std::slice::from_ref(&item.id), true)?;
+            }
         }
         Ok(())
     }
@@ -543,6 +619,7 @@ impl SummaryRow {
             item: ItemSummary {
                 id: r.get(0)?,
                 kind: ItemKind::Text,
+                name: r.get(12)?,
                 preview: String::new(),
                 flavor: r
                     .get::<_, Option<String>>(11)?
@@ -586,6 +663,14 @@ fn read_image_ref(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Optio
         width: r.get::<_, Option<u32>>(first + 1)?.unwrap_or(0),
         height: r.get::<_, Option<u32>>(first + 2)?.unwrap_or(0),
     }))
+}
+
+fn byte_count(image: &ImageData) -> i64 {
+    i64::try_from(image.png.len()).unwrap_or(i64::MAX)
+}
+
+fn to_json(files: &[String]) -> CoreResult<String> {
+    serde_json::to_string(files).map_err(|e| CoreError::Storage(e.to_string()))
 }
 
 fn parse_files(json: Option<String>) -> CoreResult<Vec<String>> {

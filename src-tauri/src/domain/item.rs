@@ -2,11 +2,19 @@
 
 use sha2::{Digest, Sha256};
 
+use super::file_ref::FileRef;
 use super::flavor::Flavor;
 use super::html;
 
 /// Maximum number of characters in a list preview (AD-16).
 pub const PREVIEW_CHARS: usize = 200;
+
+/// A larger picture (as PNG) is not kept.
+pub const MAX_IMAGE_BYTES: usize = 50 * 1024 * 1024;
+
+/// All pictures together; beyond this the oldest go. Pinned items and those
+/// in lists are not counted.
+pub const MAX_ALL_IMAGES_BYTES: i64 = 1024 * 1024 * 1024;
 
 /// What an item holds. Stored as a lowercase string in the DB and the DTOs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +93,11 @@ pub struct DeletedItem {
     pub kind: ItemKind,
     pub content_hash: String,
     pub content: ItemContent,
+    /// The user's own name for it.
+    pub name: Option<String>,
+    /// The ids of the lists it was in.
+    pub lists: Vec<String>,
+    pub file_refs: Vec<FileRef>,
     /// See [`crate::ports::Store::set_image_text`].
     pub image_text: Option<String>,
     pub flavor: Option<Flavor>,
@@ -203,17 +216,15 @@ impl NewCapture {
             .or_else(|| html.as_deref().map(html::to_text))
             .unwrap_or_default();
         let plain_text = if plain_text.is_empty() && !content.files.is_empty() {
-            let names: Vec<&str> = content.files.iter().map(|f| file_name(f)).collect();
-            names.join("\n")
+            file_names(&content.files)
         } else {
             plain_text
         };
 
         let (kind, content_hash) = if !content.files.is_empty() {
-            let paths = content.files.join("\n");
             (
                 ItemKind::Files,
-                dedupe_key(ItemKind::Files, paths.as_bytes()),
+                dedupe_key(ItemKind::Files, files_key(&content.files).as_bytes()),
             )
         } else if let Some(image) = &content.image {
             (ItemKind::Image, image_key(image))
@@ -240,7 +251,11 @@ impl NewCapture {
             content_hash,
             plain_text,
             html,
-            image: content.image.map(|i| i.image),
+            // The Finder adds only a picture of the file's icon.
+            image: content
+                .image
+                .map(|i| i.image)
+                .filter(|_| kind != ItemKind::Files || source_app.as_deref() != Some("Finder")),
             files: content.files,
             source_app,
             at,
@@ -262,6 +277,17 @@ impl NewCapture {
         };
         Self::from_clipboard(content, source_app, at).expect("test text is not blank")
     }
+}
+
+/// What identifies a files item.
+pub fn files_key(files: &[String]) -> String {
+    files.join("\n")
+}
+
+/// The names of files, one per line: their plain-text form.
+pub fn file_names(files: &[String]) -> String {
+    let names: Vec<&str> = files.iter().map(|f| file_name(f)).collect();
+    names.join("\n")
 }
 
 /// The last component of a path, whichever separator it uses.
@@ -308,6 +334,8 @@ pub struct ImageRef {
 pub struct ItemSummary {
     pub id: String,
     pub kind: ItemKind,
+    /// The user's own name for it.
+    pub name: Option<String>,
     pub preview: String,
     /// For text and HTML.
     pub flavor: Option<Flavor>,

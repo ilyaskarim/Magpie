@@ -99,7 +99,7 @@ pub enum PasteOutcome {
 const NEXT_PASTE_DELAY: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 300 });
 
 /// Writes `content`, marking the write as Magpie's own (AD-7).
-fn write_own<C: ClipboardWriter + ?Sized>(
+pub fn write_own<C: ClipboardWriter + ?Sized>(
     clipboard: &C,
     content: &ItemContent,
     own_seq: &OwnWrites,

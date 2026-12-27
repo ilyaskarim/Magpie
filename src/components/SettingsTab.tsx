@@ -16,7 +16,21 @@ export function SettingsTab({ settings }: { settings: SettingsView | null }) {
       {settings && (
         <div className="settings-scroll">
           <section className="group">
-            <ShortcutField label={settings.shortcutLabel} problem={settings.shortcutProblem} />
+            <ShortcutField
+              name="Preview shortcut"
+              setting="shortcut"
+              label={settings.shortcutLabel}
+              problem={settings.shortcutProblem}
+            />
+            {settings.offersStack && (
+              <ShortcutField
+                name="Paste Stack shortcut"
+                setting="stackShortcut"
+                label={settings.stackShortcutLabel}
+                problem={settings.stackShortcutProblem}
+                onTurnOff={settings.stackShortcut ? () => void save({ stackShortcut: "" }) : undefined}
+              />
+            )}
             <Row label="Open at login">
               <Switch
                 label="Open at login"

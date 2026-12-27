@@ -15,6 +15,9 @@ pub enum CoreError {
     /// A rejected settings change. Already a full sentence for the user.
     #[error("{0}")]
     Settings(String),
+    /// A name or text that cannot be used. Already a full sentence.
+    #[error("{0}")]
+    Rejected(String),
     /// A shortcut that cannot be used. Already a full sentence for the user;
     /// `SettingsService` adds which shortcut stays in force.
     #[error("{0}")]

@@ -29,6 +29,8 @@ impl TypeFilter {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Filter {
     pub pinned_only: bool,
+    /// The id of a named list.
+    pub list: Option<String>,
     #[serde(rename = "type")]
     pub kind: Option<TypeFilter>,
     /// The exact name of the app it was copied from.

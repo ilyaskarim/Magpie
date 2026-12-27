@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onHistoryChanged, search, setPinned, type ItemSummary } from "../api";
 import { NO_FILTERS, toFilter, type Filters } from "../filters";
 
-export type View = "all" | "pinned";
+/** "all", "pinned" or the id of a named list. */
+export type View = string;
 
 /** What a key acts on, once the current filter's items are there. */
 export interface Settled {
@@ -79,7 +80,7 @@ export function useHistory(onActionError: (message: string | null) => void) {
     pendingReset.current ||= resetSelection;
     try {
       // Filtering happens in Rust (AD-8); there is no client-side filter.
-      const filter = toFilter(filtersRef.current, viewRef.current === "pinned");
+      const filter = toFilter(filtersRef.current, viewRef.current);
       const list = await search(queryRef.current, filter);
       if (seq !== refreshSeq.current) return;
       const reset = pendingReset.current;
@@ -137,10 +138,6 @@ export function useHistory(onActionError: (message: string | null) => void) {
   const showView = useCallback(
     (v: View) => applyFilter(queryRef.current, v),
     [applyFilter],
-  );
-  const toggleView = useCallback(
-    () => showView(viewRef.current === "all" ? "pinned" : "all"),
-    [showView],
   );
 
   /** Pins the items or, if all of them are pinned, unpins them. */
@@ -240,7 +237,6 @@ export function useHistory(onActionError: (message: string | null) => void) {
     filters,
     setFilters,
     showView,
-    toggleView,
     togglePin,
     move,
   };

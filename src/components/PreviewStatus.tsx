@@ -8,16 +8,21 @@ export function PreviewStatus({ magpie }: { magpie: Magpie }) {
   const selection = selectionText(magpie);
   const several = magpie.history.selectedIds.length > 1;
   if (!error && !paused && !paste.notice && (several || !selection)) {
+    if (magpie.editing) {
+      return (
+        <span className="keys">
+          <span>{commandKey("↵")} Save</span>
+          <span>esc Cancel</span>
+        </span>
+      );
+    }
     if (magpie.filtersOpen) return several ? <b className="status">{selection}</b> : null;
     return (
       <span className="keys">
         {several && <b role="status">{selection}</b>}
-        <span>⇧← → Select</span>
         <span>↵ Paste</span>
-        <span>space Preview</span>
-        <span>⌫ Delete</span>
-        <span>{commandKey("P")} Pin</span>
-        {!several && <span>⇥ All or pinned</span>}
+        <span>{commandKey("L")} Add to list</span>
+        {several ? <span>⌫ Delete</span> : <span>{commandKey("E")} Edit</span>}
         <span>esc Close</span>
       </span>
     );

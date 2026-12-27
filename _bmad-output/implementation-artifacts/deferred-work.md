@@ -21,9 +21,12 @@
 - source_spec: `_bmad-output/specs/spec-magpie-mvp/stories/3-stage-d-search-dedupe-pins.md`
   summary: Split `src/App.tsx` (375 lines) — move keyboard handling and refresh logic into hooks — to meet the 250-line guideline in CLAUDE.md.
   evidence: App.tsx predates the guideline and grew with each stage; do it at the start of stage e before adding more.
-- source_spec: `_bmad-output/implementation-artifacts/spec-perch-ui.md`
-  summary: Limit image size and total disk use, and use thumbnails in lists.
-  evidence: capture stores any image size, retention limits only age and count, and list rows load the full PNG (medium).
+- source_spec: `_bmad-output/specs/spec-magpie-mvp/SPEC.md`
+  summary: Find moved files and keep their pictures on Windows, and offer the Paste Stack there.
+  evidence: `SystemFileLocator`, `KEEPS_FILES` and `WATCHES_PASTE` are stubs off macOS; belongs with stage g.
+- source_spec: `_bmad-output/specs/spec-magpie-mvp/SPEC.md`
+  summary: Test the Paste Stack's steps (copy, Cmd+V, paste rest) without a real clipboard and app.
+  evidence: only the pure `services::stack` is tested; `shell::stack` needs the Tauri mock-runtime harness.
 - source_spec: `_bmad-output/implementation-artifacts/spec-perch-ui.md`
   summary: Test that shell::settings::update trims history, refreshes the tray and emits settings-changed.
   evidence: removing the run_retention call passes every test; needs the Tauri mock-runtime harness.
