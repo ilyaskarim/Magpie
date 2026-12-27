@@ -33,7 +33,7 @@ pub use macos_paste_watch::{start_paste_watch, stop_paste_watch};
 #[cfg(target_os = "macos")]
 pub use macos_thumbnails::SystemThumbnailer;
 #[cfg(target_os = "macos")]
-pub use macos_ui::{SystemPlayer, round_corners};
+pub use macos_ui::{SystemPlayer, keep_videos_inside, round_corners};
 
 #[cfg(target_os = "macos")]
 pub use macos_login::login_item_blocked;
@@ -113,6 +113,10 @@ impl crate::ports::Thumbnailer for SystemThumbnailer {
 /// Windows rounds the corners of borderless windows itself.
 #[cfg(not(target_os = "macos"))]
 pub fn round_corners<R: tauri::Runtime>(_window: &tauri::WebviewWindow<R>, _radius: f64) {}
+
+/// The page does it by itself here.
+#[cfg(not(target_os = "macos"))]
+pub fn keep_videos_inside<R: tauri::Runtime>(_window: &tauri::WebviewWindow<R>) {}
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod other {

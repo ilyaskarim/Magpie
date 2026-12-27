@@ -16,7 +16,7 @@ use crate::adapters::clipboard::SystemClipboard;
 use crate::adapters::{
     IS_MACOS, SystemFileLocator, SystemPaster, SystemPlayer, SystemThumbnailer, WATCHES_PASTE,
 };
-use crate::domain::file_ref::FileState;
+use crate::domain::file_ref::{FileState, is_video};
 use crate::domain::filter::Filter;
 use crate::domain::flavor::Flavor;
 use crate::domain::item::file_name;
@@ -286,6 +286,34 @@ fn file_thumbnail_impl<T: Thumbnailer, L: FileLocator>(
         url: picture.map(|t| format!("data:image/png;base64,{}", STANDARD.encode(t.png))),
         missing,
     }))
+}
+
+/// Where the video at `index` of a files item is, for the player in the large
+/// preview; `None` if it is not a video or gone. The web view may read this
+/// one file from then on, and no others next to it.
+#[tauri::command]
+pub async fn file_video(app: AppHandle, id: String, index: usize) -> AppResult<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let video = file_video_impl(&app.state::<AppState>(), &SystemFileLocator, &id, index)?;
+        if let Some(path) = &video {
+            app.asset_protocol_scope().allow_file(path)?;
+        }
+        Ok(video)
+    })
+    .await?
+}
+
+fn file_video_impl<L: FileLocator>(
+    state: &AppState,
+    locator: &L,
+    id: &str,
+    index: usize,
+) -> AppResult<Option<String>> {
+    let mut files = files::follow(&**store(state)?, locator, id)?.into_iter();
+    Ok(match files.nth(index) {
+        Some(FileState::Found(path)) if is_video(&path) => Some(path),
+        _ => None,
+    })
 }
 
 /// Pins or unpins item `id` (CAP-6), then tells the UI to refetch (AD-2).
@@ -789,12 +817,17 @@ mod tests {
         }
         assert!(thumbnail("gone", 0).is_err());
 
+        let video = |id: &str, index| file_video_impl(&state, &Fake, id, index).unwrap();
+        assert_eq!(video(&id, 0).as_deref(), movie.to_str());
+        assert!(video(&id, 1).is_none() && video(&text, 0).is_none());
+
         // Once the file is deleted, the picture kept earlier is shown.
         files::keep_once(&**store(&state).unwrap(), &Fake, &Fake).unwrap();
         std::fs::remove_file(&movie).unwrap();
         let found = json(thumbnail(&id, 0).unwrap());
         assert_eq!(found["url"], "data:image/png;base64,a2VwdA==");
         assert_eq!(found["missing"], "deleted");
+        assert!(video(&id, 0).is_none());
     }
 
     #[test]

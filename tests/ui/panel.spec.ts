@@ -10,6 +10,24 @@ test("cards are equally wide and the bar fits", async ({ page }) => {
   expect(await page.locator(".keys").evaluate((k) => k.scrollWidth <= k.clientWidth)).toBe(true);
 });
 
+test("a copied video plays in the large preview, and other files stay pictures", async ({ page }) => {
+  await open(page, "preview");
+  // The second one is not really a video.
+  await page.evaluate(() => ((window as any).videos = { "3/0": "/clip.mp4", "3/1": "/picture.png" }));
+  await press(page, "ArrowRight", "ArrowRight", "Space");
+  await page.setViewportSize({ width: 1240, height: 636 });
+  const video = page.locator(".large-files video");
+  await expect(video).toHaveCount(1);
+  await expect(video).toHaveAttribute("controls", "");
+  await expect(page.locator(".large-files figure")).toHaveCount(3);
+  const state = () => video.evaluate((v: HTMLVideoElement) => ({ paused: v.paused, time: v.currentTime }));
+  expect(await state()).toEqual({ paused: true, time: 0 });
+  await video.evaluate((v: HTMLVideoElement) => v.play());
+  await expect.poll(async () => (await state()).time).toBeGreaterThan(0);
+  await press(page, "Space");
+  await expect(video).toHaveCount(0);
+});
+
 test("space opens the large preview without moving the cards", async ({ page }) => {
   await open(page, "preview");
   await press(page, "Space");

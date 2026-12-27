@@ -16,3 +16,4 @@
 - Magpie uses about 80 MB of memory when idle, down from more than 200 MB.
 - The README has screenshots, and there is now a changelog.
 - Magpie is open source under the MIT licence.
+- Fixed in 0.3.3: copied videos can be played in the large preview.

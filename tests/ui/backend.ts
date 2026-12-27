@@ -39,6 +39,8 @@ function install({ label, start }: { label: Label; start: Record<string, unknown
   const stack = { entries: [] as { label: string; state: string }[], lastFirst: false, trusted: true, paused: false };
   w.stack = stack;
   w.missing = {};
+  /** The addresses of videos, by "item/index". */
+  w.videos = {};
   const trash: any[][] = [];
   const callbacks: Record<number, (event: unknown) => void> = {};
   const listeners: Record<string, Set<number>> = {};
@@ -67,6 +69,7 @@ function install({ label, start }: { label: Label; start: Record<string, unknown
       "<h1 onclick='x'>Release notes</h1><script>window.pwned=1</script><b>Faster</b> search<img src=x onerror='window.pwned=2'>",
     item_text: (a) => `${items.find((i) => i.id === a.id).preview}\n\nThe second paragraph.`,
     file_thumbnail: (a) => (w.missing[a.id] ? { url: "/picture.png", isIcon: false, missing: w.missing[a.id] } : null),
+    file_video: ({ id, index }) => w.videos[`${id}/${index}`] ?? null,
     lists: () => lists.map(({ id, name }) => ({ id, name })),
     create_list: ({ name, ids }) => {
       if (lists.some((l) => l.name === name)) throw "You already have a list with this name.";
@@ -144,6 +147,7 @@ const SIZES = {
 export async function open(page: Page, label: Label, start: Record<string, unknown> = {}) {
   await page.setViewportSize(SIZES[label]);
   await page.route("**/picture.png", (route) => route.fulfill({ path: "tests/ui/picture.png" }));
+  await page.route("**/clip.mp4", (route) => route.fulfill({ path: "tests/ui/clip.mp4" }));
   await page.addInitScript(install, { label, start });
   await page.goto("/");
   await page.locator(label === "stack" ? ".stack-window" : "[role=option]").first().waitFor();

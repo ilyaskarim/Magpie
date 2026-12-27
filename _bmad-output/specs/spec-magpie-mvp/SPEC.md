@@ -63,7 +63,7 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
   - **success:** Pasting a formatted item this way writes only its plain text to the clipboard.
 - **CAP-15**
   - **intent:** Space shows the selected item large above the panel's cards, and Cmd/Ctrl+1 to 9 pastes one of the first nine items.
-  - **success:** Arrows change the large preview, Space or Esc closes it, and the cards do not move; holding Cmd/Ctrl shows the numbers.
+  - **success:** Arrows change the large preview, Space or Esc closes it, and the cards do not move; a copied video can be played there; holding Cmd/Ctrl shows the numbers.
 - **CAP-16**
   - **intent:** The user can narrow items down by type, source app and date, on their own or with a search; links and colour codes are types of their own.
   - **success:** Every chosen filter holds for each result. A text that is one web address shows its site, one that is a colour code shows the colour. Nothing is loaded from a link.
