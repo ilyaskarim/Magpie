@@ -110,7 +110,7 @@ Deleted items are also overwritten in the database.
 
 Magpie is built with [Tauri 2](https://v2.tauri.app), Rust, React and
 TypeScript. The reasons behind less obvious choices are in
-[DECISIONS.md](DECISIONS.md).
+the [spec files](_bmad-output/specs/spec-magpie-mvp/decisions.md).
 
 ### Requirements
 

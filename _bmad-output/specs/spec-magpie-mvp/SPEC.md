@@ -5,6 +5,7 @@ companions:
   - build-stages.md
   - ../../planning-artifacts/product-intent.md
   - ../../planning-artifacts/architecture/architecture-Magpie-2026-11-13/ARCHITECTURE-SPINE.md
+  - decisions.md
 sources: []
 ---
 

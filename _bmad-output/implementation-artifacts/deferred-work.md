@@ -8,7 +8,7 @@
   evidence: cargo test always builds with unwinding, so re-adding panic = "abort" to the release profile would pass every check while breaking AD-18 in shipped builds.
 - source_spec: `_bmad-output/specs/spec-magpie-mvp/stories/1-stage-b-capture-text-into-sqlite.md`
   summary: Copies made within one 500 ms macOS poll are merged (only the last is kept), and copies made while the watcher is in restart backoff are not captured.
-  evidence: inherent to changeCount polling and to restarting the clipboard-rs watcher from the current count; documented in DECISIONS.md; revisit if users report missed copies.
+  evidence: inherent to changeCount polling and to restarting the clipboard-rs watcher from the current count; documented in the spec's decisions.md; revisit if users report missed copies.
 - source_spec: `_bmad-output/specs/spec-magpie-mvp/stories/3-stage-d-search-dedupe-pins.md`
   summary: Test that `set_pinned` and `paste_item` emit `history-changed` (needs a Tauri mock-runtime harness).
   evidence: only the `_impl` functions are tested; removing the emit would pass every test.

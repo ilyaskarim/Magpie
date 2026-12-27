@@ -4,7 +4,8 @@ Local-first, cross-platform clipboard manager built with Tauri 2. The Rust
 backend lives in `src-tauri/` (hexagonal layout: `domain/`, `ports/`,
 `adapters/`, `services/`, `shell/`), the React + TypeScript frontend in
 `src/`. Setup, run, build and test commands are in `README.md`; non-obvious
-choices are recorded in `DECISIONS.md`.
+choices are recorded in
+`_bmad-output/specs/spec-magpie-mvp/decisions.md`.
 
 ## Running locally
 
