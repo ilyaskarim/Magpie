@@ -68,6 +68,10 @@ if codesign -d -r- "$WORK/Magpie.app" 2>&1 | grep -q cdhash; then
   exit 1
 fi
 
+requirement() { codesign -d -r- "$1" 2>&1 | sed -n 's/^.*designated => //p'; }
+OLD="$( [ -d "$APP" ] && requirement "$APP" || true )"
+NEW="$(requirement "$WORK/Magpie.app")"
+
 # Only now touch the installed app. History lives elsewhere and stays.
 pkill -f "^$APP/Contents/MacOS/" || true
 for _ in $(seq 20); do
@@ -77,5 +81,11 @@ done
 rm -rf "$APP"
 ditto "$WORK/Magpie.app" "$APP"
 codesign --verify --deep --strict "$APP"
+# A permission given to another signature looks switched on but never counts,
+# and switching it off and on does not help. Clear it so macOS asks again.
+if [ -n "$OLD" ] && [ "$OLD" != "$NEW" ]; then
+  tccutil reset Accessibility app.magpie.desktop >/dev/null || true
+  echo "The signature changed: allow Magpie under Accessibility once more."
+fi
 open "$APP"
 echo "Installed $APP"
