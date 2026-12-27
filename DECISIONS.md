@@ -449,3 +449,9 @@ ones where a reasonable person might have chosen differently:
   the brief's 150 ms.
 - A window is shown only once its page reports that it has its content, so it
   never flashes empty.
+
+### The version is set in package.json
+
+- **Chosen:** `tauri.conf.json` points to `package.json`, so that is the app's
+  version. `Cargo.toml` cannot read it from there and repeats it; a check on
+  GitHub fails if the numbers differ.
