@@ -15,6 +15,7 @@
 - Pasting works with other keyboard layouts, such as Dvorak (macOS).
 - Magpie uses about 80 MB of memory when idle, down from more than 200 MB.
 - The README has screenshots, and there is now a changelog.
+- Magpie is open source under the MIT licence.
 
 # 13 November 2026
 

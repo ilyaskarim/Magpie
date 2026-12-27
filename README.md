@@ -202,3 +202,7 @@ only if you also want a new identity on disk, because the identifier
 decides where user data is stored.
 
 </details>
+
+## Licence
+
+Magpie is free to use, change and share under the [MIT licence](LICENSE).
