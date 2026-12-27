@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { relativeTime } from "../time";
+import { FileThumbnail } from "./FileThumbnail";
 import { Highlight } from "./Highlight";
 import { PinIcon } from "./icons";
 import { ItemActions } from "./ItemActions";
@@ -40,6 +41,7 @@ export function ListItem({ item, selected, resets, query, now, onPaste, onPin }:
         {item.imageUrl && item.kind === "image" && (
           <img src={item.imageUrl} alt="" loading="lazy" draggable={false} />
         )}
+        {item.kind === "files" && <FileThumbnail itemId={item.id} index={0} />}
         {item.pinned && <PinIcon label="Pinned" />}
       </div>
       {selected && <ItemActions pinned={item.pinned} onPaste={onPaste} onPin={onPin} />}

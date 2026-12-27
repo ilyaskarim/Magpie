@@ -2,18 +2,20 @@
 
 use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use super::error::{AppError, AppResult};
 use super::state::{AppState, SharedStore};
 use super::{emit_history_changed, hotkey, settings, window};
 use crate::adapters::clipboard::SystemClipboard;
-use crate::adapters::{IS_MACOS, SystemPaster, SystemPlayer};
+use crate::adapters::{IS_MACOS, SystemPaster, SystemPlayer, SystemThumbnailer};
 use crate::domain::item::file_name;
 use crate::domain::sound::{SoundKind, SoundName};
 use crate::domain::{ItemSummary, Settings, shortcut};
-use crate::ports::{ClipboardWriter, Paster, SoundPlayer, Store};
+use crate::ports::{ClipboardWriter, Paster, SoundPlayer, Store, Thumbnailer};
 use crate::services::capture::lock;
 use crate::services::now_ms;
 use crate::services::paste::{self, CopiedOnlyReason, PasteOutcome};
@@ -113,6 +115,64 @@ fn search_impl(
 #[tauri::command(async)]
 pub fn item_html(state: State<'_, AppState>, id: String) -> AppResult<Option<String>> {
     Ok(lock(store(&state)?).get_html(&id, MAX_HTML_CHARS)?)
+}
+
+/// Thumbnail sizes in logical pixels: a row or small icon, and a whole card.
+const SMALL_THUMBNAIL: u32 = 64;
+const LARGE_THUMBNAIL: u32 = 420;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThumbnailDto {
+    /// A `data:` address.
+    url: String,
+    is_icon: bool,
+}
+
+/// A picture of the file at `index` of a files item, or `None`. The UI names
+/// an item, never a path, so it can only ask for files that were copied.
+#[tauri::command]
+pub async fn file_thumbnail(
+    app: AppHandle,
+    id: String,
+    index: usize,
+    large: bool,
+) -> AppResult<Option<ThumbnailDto>> {
+    // On a thread for slow work, so pasting never waits for a thumbnail.
+    tauri::async_runtime::spawn_blocking(move || {
+        file_thumbnail_impl(
+            &app.state::<AppState>(),
+            &SystemThumbnailer,
+            &id,
+            index,
+            large,
+        )
+    })
+    .await?
+}
+
+fn file_thumbnail_impl<T: Thumbnailer>(
+    state: &AppState,
+    thumbnailer: &T,
+    id: &str,
+    index: usize,
+    large: bool,
+) -> AppResult<Option<ThumbnailDto>> {
+    // Bound first so the store lock is released before the slow part.
+    let files = lock(store(state)?).get_files(id)?;
+    let Some(file) = files.get(index) else {
+        return Ok(None);
+    };
+    let points = if large {
+        LARGE_THUMBNAIL
+    } else {
+        SMALL_THUMBNAIL
+    };
+    let found = thumbnailer.thumbnail(Path::new(file), points)?;
+    Ok(found.map(|t| ThumbnailDto {
+        url: format!("data:image/png;base64,{}", STANDARD.encode(t.png)),
+        is_icon: t.is_icon,
+    }))
 }
 
 /// Pins or unpins item `id` (CAP-6), then tells the UI to refetch (AD-2).
@@ -431,8 +491,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use crate::adapters::sqlite::SqliteStore;
+    use crate::domain::error::CoreResult;
     use crate::domain::sound::wav;
-    use crate::domain::{ImageRef, ItemKind, NewCapture, TargetApp};
+    use crate::domain::{ClipboardContent, ImageRef, ItemKind, NewCapture, TargetApp, Thumbnail};
     use crate::ports::clipboard::fakes::FakeClipboard;
     use crate::ports::paster::fakes::FakePaster;
     use crate::ports::sound::fakes::FakePlayer;
@@ -489,6 +550,38 @@ mod tests {
         let items = search_impl(&state, None, false, 10).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].preview, "hello");
+    }
+
+    #[test]
+    fn thumbnail_is_made_only_for_a_copied_file() {
+        struct Fake;
+        impl Thumbnailer for Fake {
+            fn thumbnail(&self, file: &Path, points: u32) -> CoreResult<Option<Thumbnail>> {
+                assert_eq!((file, points), (Path::new("/b.mov"), LARGE_THUMBNAIL));
+                Ok(Some(Thumbnail {
+                    png: b"png".to_vec(),
+                    is_icon: false,
+                }))
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (state, text) = sqlite_state(&dir);
+        let content = ClipboardContent {
+            files: vec!["/a.png".into(), "/b.mov".into()],
+            ..ClipboardContent::default()
+        };
+        let capture = NewCapture::from_clipboard(content, None, 3).unwrap();
+        let id = lock(store(&state).unwrap()).record(&capture).unwrap().id;
+
+        let found = file_thumbnail_impl(&state, &Fake, &id, 1, true).unwrap();
+        let json = serde_json::to_value(found).unwrap();
+        assert_eq!(json["url"], "data:image/png;base64,cG5n");
+        assert_eq!(json["isIcon"], false);
+        for (id, index) in [(&id, 2), (&text, 0)] {
+            let none = file_thumbnail_impl(&state, &Fake, id, index, true).unwrap();
+            assert!(none.is_none());
+        }
+        assert!(file_thumbnail_impl(&state, &Fake, "gone", 0, true).is_err());
     }
 
     #[test]

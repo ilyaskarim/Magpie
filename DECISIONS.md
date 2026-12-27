@@ -296,3 +296,18 @@ ones where a reasonable person might have chosen differently:
 - **Why:** macOS ties the permission to the signature, and an ad hoc one
   changes with every build. A Developer ID is needed to distribute the app,
   not to use it on one Mac.
+
+### File previews come from Quick Look
+
+- **Chosen:** on macOS, `QLThumbnailGenerator` makes the pictures for copied
+  files, as in the Finder: photos, video frames, first pages, else the icon
+  of the type. They load when a card scrolls into view, stay in memory and
+  are never stored. The UI asks by item and position, never by path.
+- **Alternatives:** the asset protocol for the original files; decoding
+  images and videos ourselves.
+- **Why:** one API covers every file type, and the web view gets no access
+  to the user's folders. New direct dependencies: `block2` and
+  `objc2-quick-look-thumbnailing` (same family as the other bindings) and
+  `base64`; all permissive.
+- **Limits:** a file that was moved or deleted shows its name only, and so
+  do all files on Windows for now.

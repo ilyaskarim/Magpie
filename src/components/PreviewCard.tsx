@@ -1,5 +1,6 @@
 import type { ItemSummary } from "../api";
 import { relativeTime } from "../time";
+import { FileThumbnail } from "./FileThumbnail";
 import { Highlight } from "./Highlight";
 import { HtmlPreview } from "./HtmlPreview";
 import { LineIcon, PinIcon } from "./icons";
@@ -15,11 +16,19 @@ function CardContent({ item, query }: { item: ItemSummary; query: string }) {
         <div className="card-text">{item.preview}</div>
       );
     case "files":
+      if (item.fileCount === 1) {
+        return (
+          <div className="card-file">
+            <FileThumbnail itemId={item.id} index={0} large fallback={<LineIcon name="file" size={28} />} />
+            <span>{item.fileNames[0]}</span>
+          </div>
+        );
+      }
       return (
         <ul className="card-files">
           {item.fileNames.map((name, i) => (
             <li key={i}>
-              <LineIcon name="file" />
+              <FileThumbnail itemId={item.id} index={i} fallback={<LineIcon name="file" />} />
               <span>{name}</span>
               {i === item.fileNames.length - 1 && item.fileCount > i + 1 && (
                 <small>+{item.fileCount - i - 1} more</small>

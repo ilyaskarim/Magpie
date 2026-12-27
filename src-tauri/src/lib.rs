@@ -41,6 +41,7 @@ pub fn run() {
             window::open_window,
             commands::search,
             commands::item_html,
+            commands::file_thumbnail,
             commands::get_settings,
             commands::update_settings,
             commands::set_paused,

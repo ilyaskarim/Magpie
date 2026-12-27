@@ -46,6 +46,10 @@
 .row-meta { font-size: 13px; line-height: 17px; color: var(--muted); }
 .selected .row-meta { color: var(--selected-muted); }
 .row img { flex: none; width: 64px; height: 40px; border-radius: 5px; object-fit: cover; }
+.row .file-thumb { flex: none; }
+.row .file-thumb:empty { width: 1px; height: 1px; }
+.row .file-thumb img { display: block; }
+.row img.is-icon { object-fit: contain; }
 .row .pin-icon { color: var(--accent); }
 .row .item-actions { display: flex; gap: 8px; padding: 2px 12px 12px; }
 

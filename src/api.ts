@@ -50,6 +50,21 @@ export function itemHtml(id: string): Promise<string | null> {
   return invoke<string | null>("item_html", { id });
 }
 
+export interface Thumbnail {
+  url: string;
+  /** Only the icon of the file's type, not a picture of its contents. */
+  isIcon: boolean;
+}
+
+/** A picture of one file of an item; null if there is none. */
+export function fileThumbnail(
+  id: string,
+  index: number,
+  large: boolean,
+): Promise<Thumbnail | null> {
+  return invoke<Thumbnail | null>("file_thumbnail", { id, index, large });
+}
+
 /** Pins or unpins an item; the backend then emits `history-changed`. */
 export function setPinned(id: string, pinned: boolean): Promise<void> {
   return invoke("set_pinned", { id, pinned });

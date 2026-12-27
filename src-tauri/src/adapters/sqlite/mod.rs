@@ -254,6 +254,18 @@ impl Store for SqliteStore {
             .ok_or(CoreError::NotFound)
     }
 
+    fn get_files(&self, id: &str) -> CoreResult<Vec<String>> {
+        let files = self
+            .conn
+            .query_row("SELECT file_paths FROM items WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(db_err)?
+            .ok_or(CoreError::NotFound)?;
+        parse_files(files)
+    }
+
     fn touch(&mut self, id: &str, at: i64) -> CoreResult<()> {
         // Only the recency changes; `source_app`, `id` and `pinned` stay
         // (AD-7). An UPDATE keeps `seq`, so the FTS row is untouched.

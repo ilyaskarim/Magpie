@@ -45,6 +45,12 @@ pub trait Store {
     /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
     fn get_html(&self, id: &str, max_chars: usize) -> CoreResult<Option<String>>;
 
+    /// The paths of an item's files; empty if it has none.
+    /// [`CoreError::NotFound`] if no item has this id.
+    ///
+    /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
+    fn get_files(&self, id: &str) -> CoreResult<Vec<String>>;
+
     /// Moves an item to the top: sets `last_copied_at` to `at` and changes
     /// nothing else (AD-7). [`CoreError::NotFound`] if no item has this id.
     ///
@@ -181,6 +187,10 @@ pub mod fakes {
         fn get_html(&self, id: &str, max_chars: usize) -> CoreResult<Option<String>> {
             let html = self.get_content(id)?.html;
             Ok(html.map(|h| h.chars().take(max_chars).collect()))
+        }
+
+        fn get_files(&self, id: &str) -> CoreResult<Vec<String>> {
+            Ok(self.get_content(id)?.files)
         }
 
         fn prune(&mut self, cutoff: i64, max_items: usize) -> CoreResult<usize> {

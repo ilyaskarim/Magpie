@@ -1,5 +1,6 @@
-import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createElement, useMemo, type ReactNode } from "react";
 import { itemHtml } from "../api";
+import { useWhenVisible } from "../hooks/useWhenVisible";
 
 /** Copied tag → the element shown for it. Anything else shows only its text. */
 const ALLOWED = new Map([
@@ -70,28 +71,8 @@ function rebuild(html: string): ReactNode[] | null {
 
 /** The formatted look of an HTML item; its plain label until that is loaded. */
 export function HtmlPreview({ id, label }: { id: string; label: string }) {
-  const [html, setHtml] = useState<string | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-
-  // Loaded only once the card scrolls into view. An item's HTML never changes.
-  useEffect(() => {
-    if (!ref.current) return;
-    let cancelled = false;
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      observer.disconnect();
-      itemHtml(id)
-        .then((h) => {
-          if (!cancelled) setHtml(h);
-        })
-        .catch(console.error);
-    });
-    observer.observe(ref.current);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-    };
-  }, [id]);
+  // An item's HTML never changes, so it is loaded once.
+  const { ref, value: html } = useWhenVisible(id, () => itemHtml(id));
 
   const content = useMemo(() => (html ? rebuild(html) : null), [html]);
   return (

@@ -76,6 +76,14 @@ pub struct ImageData {
     pub height: u32,
 }
 
+/// A small picture of a copied file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thumbnail {
+    pub png: Vec<u8>,
+    /// Only the icon of the file's type, not a picture of its contents.
+    pub is_icon: bool,
+}
+
 /// An image as read from the clipboard. The decoded pixels identify it (the
 /// same picture can arrive in different encodings).
 #[derive(Debug, Clone, PartialEq, Eq)]
