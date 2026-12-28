@@ -11,7 +11,7 @@ function install({ label, start }: { label: Label; start: Record<string, unknown
   const now = Date.now();
   const minute = 60_000;
   const item = (id: string, kind: string, preview: string, app: string, ago: number, more = {}) => ({
-    id, kind, preview, name: null, flavor: null, imagePath: null, fileNames: [], fileCount: 0, sourceApp: app,
+    id, kind, preview, name: null, flavor: null, imagePath: null, fileNames: [], fileCount: 0, sourceApp: app, processing: false,
     pinned: false, createdAt: now, lastCopiedAt: now - ago * minute, ...more,
   });
   let items: any[] = [
@@ -47,6 +47,10 @@ function install({ label, start }: { label: Label; start: Record<string, unknown
   let nextId = 0;
   w.calls = [];
   w.settings = settings;
+  w.setProcessing = (id: string, processing: boolean) => {
+    items = items.map((i) => (i.id === id ? { ...i, processing } : i));
+    w.fire("history-changed");
+  };
   w.fire = (event: string, payload?: unknown) =>
     listeners[event]?.forEach((id) => callbacks[id]({ event, id, payload }));
   const ofType = (type: string, i: any) =>

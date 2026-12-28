@@ -146,19 +146,16 @@ pub fn start_reader<R: Runtime>(app: &AppHandle<R>, store: SharedStore) -> Sende
         .name("item-reader".into())
         .spawn(move || {
             loop {
-                let mut found = false;
                 loop {
                     match read_one(&store) {
-                        Ok(true) => found = true,
+                        // After each one, so that its loader goes.
+                        Ok(true) => emit_history_changed(&app),
                         Ok(false) => break,
                         Err(e) => {
                             eprintln!("could not look closer at an item: {e}");
                             break;
                         }
                     }
-                }
-                if found {
-                    emit_history_changed(&app);
                 }
                 if woken.recv().is_err() {
                     return;

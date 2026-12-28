@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { hideWindow } from "../api";
-import { hasCommand } from "../platform";
+import { hasCommand, IS_MAC } from "../platform";
 import type { Deletion } from "./useDeletion";
 import type { History } from "./useHistory";
 import type { LargePreviewState } from "./useLargePreview";
@@ -19,6 +19,7 @@ interface Options {
   /** Opens the editor for the selected item. */
   editSelected: () => void;
   focusSearch: () => void;
+  clearSearch: () => void;
   /** False in the settings and while editing, where only Esc applies. */
   browsing: boolean;
 }
@@ -82,6 +83,11 @@ export function useKeyboard(options: Options) {
     if (e.key.toLowerCase() === "z" && deletion.canUndo()) {
       if (!e.repeat) void deletion.undo();
       return true;
+    }
+    if (e.key === "Backspace" && typing) {
+      // Elsewhere Ctrl+Backspace removes a word, which the search box does.
+      if (IS_MAC) options.clearSearch();
+      return IS_MAC;
     }
     if (e.key === "Backspace" || e.key === "Delete") {
       if (!e.repeat) void deletion.deleteSelected();

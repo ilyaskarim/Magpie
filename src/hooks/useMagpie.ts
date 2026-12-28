@@ -48,6 +48,12 @@ export function useMagpie(
   }, [paused]);
 
   const focusSearch = useCallback(() => searchRef.current?.focus(), []);
+  const clearSearch = useCallback(() => {
+    searchRef.current?.focus();
+    searchRef.current?.select();
+    // Unlike setting the value, this can be undone with ⌘Z.
+    document.execCommand("delete");
+  }, []);
 
   const { applyFilter, setFilters } = history;
   const toggleFilters = useCallback(() => {
@@ -80,6 +86,7 @@ export function useMagpie(
       setEditing(history.items.find((i) => i.id === history.selectedId) ?? null);
     },
     focusSearch,
+    clearSearch,
     browsing: browsing && !editing,
   });
 

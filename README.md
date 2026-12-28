@@ -92,7 +92,8 @@ On Windows, use <kbd>Ctrl</kbd> instead of <kbd>Cmd</kbd>.
 | <kbd>Cmd</kbd> <kbd>L</kbd> | Add to a list |
 | <kbd>Cmd</kbd> <kbd>E</kbd> | Name or edit |
 | <kbd>Space</kbd> | Show the item large, in the panel (<kbd>Cmd</kbd> <kbd>Y</kbd> while searching) |
-| <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Delete (<kbd>Cmd</kbd> <kbd>Backspace</kbd> while searching) |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Delete (<kbd>Cmd</kbd> <kbd>Delete</kbd> while searching; on a Mac laptop, <kbd>Cmd</kbd> <kbd>Fn</kbd> <kbd>Backspace</kbd>) |
+| <kbd>Cmd</kbd> <kbd>Backspace</kbd> | Clear the search (macOS) |
 | <kbd>Cmd</kbd> <kbd>Z</kbd> | Undo deleting, until the window closes |
 | <kbd>Esc</kbd> | Close |
 

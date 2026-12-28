@@ -1,5 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { calls, open, press, selected } from "./backend";
+
+/** Presses a key and says whether Magpie left it to the search box. */
+async function leftToSearchBox(page: Page, key: string): Promise<boolean> {
+  await page.evaluate(() =>
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Backspace") (window as any).left = !e.defaultPrevented;
+    }),
+  );
+  await press(page, key);
+  return page.evaluate(() => (window as any).left);
+}
 
 test.beforeEach(({ page }) => open(page, "preview"));
 
@@ -48,8 +59,42 @@ test("backspace edits the search and, held down, never deletes", async ({ page }
   expect(await calls(page, "delete_items")).toEqual([]);
   await page.keyboard.type("caf");
   await expect(page.locator("[role=option]")).toHaveCount(1);
-  await press(page, "Meta+Backspace");
+  await press(page, "Meta+Delete");
   expect(await calls(page, "delete_items")).toEqual([{ ids: ["7"] }]);
+});
+
+for (const label of ["preview", "main"] as const) {
+  test(`command and backspace clears the search in ${label}, and deletes nothing`, async ({ page }) => {
+    await open(page, label);
+    const box = page.locator(".search");
+    await page.keyboard.type("release notes");
+    await expect(page.locator("[role=option]")).toHaveCount(1);
+    // Also what is after the cursor.
+    await press(page, "ArrowLeft", "ArrowLeft", "Meta+Backspace");
+    await expect(box).toHaveValue("");
+    await expect(box).toBeFocused();
+    await expect(page.locator("[role=option]")).toHaveCount(7);
+    expect(await calls(page, "delete_items")).toEqual([]);
+    // What ⌘Z does on a Mac.
+    await page.evaluate(() => document.execCommand("undo"));
+    await expect(box).toHaveValue("release notes");
+  });
+}
+
+test("option and backspace is left to the search box, which removes a word on a Mac", async ({ page }) => {
+  await page.keyboard.type("release notes");
+  expect(await leftToSearchBox(page, "Alt+Backspace")).toBe(true);
+  expect(await calls(page, "delete_items")).toEqual([]);
+});
+
+test.describe("on Windows", () => {
+  test.use({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome" });
+
+  test("control and backspace is left to the search box, which removes a word", async ({ page }) => {
+    await page.keyboard.type("release notes");
+    expect(await leftToSearchBox(page, "Control+Backspace")).toBe(true);
+    expect(await calls(page, "delete_items")).toEqual([]);
+  });
 });
 
 test("command and a number pastes that item", async ({ page }) => {

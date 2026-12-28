@@ -8,6 +8,7 @@ import { Highlight } from "./Highlight";
 import { PinIcon } from "./icons";
 import { ItemActions } from "./ItemActions";
 import { optionId, type ItemProps } from "./items";
+import { Processing } from "./Processing";
 
 interface Props extends ItemProps {
   /** The item the keys move from; kept in view. */
@@ -57,6 +58,7 @@ export function ListItem({ item, selected, current, showActions, number, resets,
         )}
         {item.flavor === "color" && <Swatch color={item.preview} />}
         {item.kind === "files" && <FileThumbnail itemId={item.id} index={0} visits={visits} />}
+        {item.processing && <Processing />}
         {number && <kbd className="number">{commandKey(String(number))}</kbd>}
         {item.pinned && <PinIcon label="Pinned" />}
       </div>

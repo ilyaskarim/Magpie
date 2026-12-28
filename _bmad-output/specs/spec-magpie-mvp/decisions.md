@@ -326,7 +326,8 @@ ones where a reasonable person might have chosen differently:
 
 - **Chosen:** Delete or Backspace removes the selected items at once, pinned
   ones too. ⌘Z brings them back until the window hides; what it needs is only
-  in memory. While there is search text those keys edit it, and ⌘⌫ deletes.
+  in memory. While there is search text those keys edit it: ⌘⌫ clears it, as in
+  other apps, and ⌘ with forward Delete (⌘⌦) deletes the items.
   A held key never deletes. Clearing the history asks first and is final.
 - **Alternatives:** asking every time; a trash folder in the database.
 - **Why:** the main reason to delete is a secret copied by accident, so

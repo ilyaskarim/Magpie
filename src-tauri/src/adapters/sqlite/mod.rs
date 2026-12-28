@@ -35,7 +35,8 @@ const PREVIEW_FETCH_CHARS: i64 = 2000;
 const SELECT_SUMMARY: &str = "
     SELECT id, kind, substr(ltrim(plain_text, ' ' || char(9, 10, 13)), 1, ?1), source_app,
            created_at, last_copied_at, pinned,
-           image_path, image_width, image_height, file_paths, flavor, name
+           image_path, image_width, image_height, file_paths, flavor, name,
+           image_path IS NOT NULL AND image_text IS NULL
     FROM items";
 
 pub(crate) fn db_err(e: rusqlite::Error) -> CoreError {
@@ -246,9 +247,14 @@ impl Store for SqliteStore {
             )
             .optional()
             .map_err(db_err)?;
-        found
-            .map(|(id, path)| Ok((id, self.images.read(&path)?)))
-            .transpose()
+        // One that cannot be opened must not hold up the others.
+        Ok(found.map(|(id, path)| {
+            let png = self.images.read(&path).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                None
+            });
+            (id, png)
+        }))
     }
 
     fn set_image_text(&mut self, id: &str, text: &str) -> CoreResult<()> {
@@ -631,6 +637,7 @@ impl SummaryRow {
                 created_at: r.get(4)?,
                 last_copied_at: r.get(5)?,
                 pinned: r.get::<_, i64>(6)? != 0,
+                unread_image: r.get(13)?,
             },
         })
     }

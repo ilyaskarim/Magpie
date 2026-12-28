@@ -8,6 +8,7 @@ import { HtmlPreview } from "./HtmlPreview";
 import { LineIcon, PinIcon } from "./icons";
 import { ItemActions } from "./ItemActions";
 import { optionId, type ItemProps } from "./items";
+import { Processing } from "./Processing";
 
 interface ContentProps {
   item: ItemSummary;
@@ -96,6 +97,7 @@ export function PreviewCard({ item, selected, showActions, number, query, now, v
           {item.sourceApp && <b>{item.sourceApp}</b>}
           <span>{relativeTime(item.lastCopiedAt, now)}</span>
         </span>
+        {item.processing && <Processing />}
         {number && <kbd className="number">{commandKey(String(number))}</kbd>}
         {item.pinned && <PinIcon label="Pinned" />}
         {showActions && <ItemActions pinned={item.pinned} onPaste={onPaste} onPin={onPin} />}
