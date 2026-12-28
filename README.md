@@ -25,8 +25,10 @@ No account, no telemetry, no network calls. Your history never leaves your compu
 
 - **Everything you copy:** text, links, colours, pictures and files, each with
   a fitting preview.
-- **Find it again:** search as you type, or filter by type, app and date. On
-  macOS, search also finds pictures by the words in them.
+- **Find it again:** search as you type, or filter by type, app and date.
+- **Search the text in screenshots (macOS):** copy a screenshot, then find it
+  by any word in it. A small "Processing…" loader shows until the picture is
+  ready to be found. The text is read on your Mac and never leaves it.
 - **Keep it in order:** pin items, sort them into named lists, give them a name
   and edit their text.
 - **Paste your way:** one item or several at once, with or without formatting.
@@ -76,7 +78,8 @@ Magpie has no Dock icon; look for the bird in the menu bar.
 
 ## Shortcuts
 
-On Windows, use <kbd>Ctrl</kbd> instead of <kbd>Cmd</kbd>.
+On Windows, use <kbd>Ctrl</kbd> instead of <kbd>Cmd</kbd>. On a Mac,
+<kbd>Backspace</kbd> is the key labelled "delete".
 
 | Keys | What they do |
 | --- | --- |
@@ -94,6 +97,7 @@ On Windows, use <kbd>Ctrl</kbd> instead of <kbd>Cmd</kbd>.
 | <kbd>Space</kbd> | Show the item large, in the panel (<kbd>Cmd</kbd> <kbd>Y</kbd> while searching) |
 | <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Delete (<kbd>Cmd</kbd> <kbd>Delete</kbd> while searching; on a Mac laptop, <kbd>Cmd</kbd> <kbd>Fn</kbd> <kbd>Backspace</kbd>) |
 | <kbd>Cmd</kbd> <kbd>Backspace</kbd> | Clear the search (macOS) |
+| <kbd>Option</kbd> <kbd>Backspace</kbd> | Remove one word from the search (<kbd>Ctrl</kbd> <kbd>Backspace</kbd> on Windows) |
 | <kbd>Cmd</kbd> <kbd>Z</kbd> | Undo deleting, until the window closes |
 | <kbd>Esc</kbd> | Close |
 
