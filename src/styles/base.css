@@ -89,10 +89,20 @@ input { user-select: text; -webkit-user-select: text; }
   [data-animations] :is(.card, .row, .view-button, .tabs button, .switch, .switch span) {
     transition: background-color .16s ease-out, border-color .16s ease-out, color .16s ease-out, left .16s ease-out;
   }
+  [data-animations] .processing { animation: spin .8s linear infinite; }
   [data-animations] .item-actions { animation: appear .16s ease-out; }
   [data-animations] :is(.settings-scroll, .list-scroll) { animation: appear .18s ease-out; }
 }
 @keyframes appear { from { opacity: 0; } }
+@keyframes spin { to { transform: rotate(1turn); } }
+.processing {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
 
 .pill:disabled { opacity: .6; cursor: default; }
 .link {

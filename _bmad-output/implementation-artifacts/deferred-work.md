@@ -36,3 +36,6 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-perch-ui.md`
   summary: Keep history safe from the default limits after unreadable settings, also across a restart.
   evidence: saving any other setting stores the default limits with it, so the next launch trims to 90 days and 5,000 items (medium).
+- source_spec: `_bmad-output/implementation-artifacts/spec-processing-loader-clear-search.md`
+  summary: Test that the reader emits `history-changed` after each picture.
+  evidence: the interface tests only flip a stand-in `processing` flag; needs the Tauri mock-runtime harness.

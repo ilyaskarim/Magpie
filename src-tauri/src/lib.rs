@@ -110,6 +110,8 @@ pub fn run() {
             if let Ok(store) = &state.store {
                 shell::start_retention_timer(handle, store.clone());
                 let reader = shell::start_reader(handle, store.clone());
+                // Set only here.
+                let _ = state.reader.set(reader.clone());
                 shell::start_watcher(handle, store.clone(), reader);
             }
             Ok(())

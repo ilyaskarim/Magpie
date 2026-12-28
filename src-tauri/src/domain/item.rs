@@ -346,6 +346,8 @@ pub struct ItemSummary {
     pub created_at: i64,
     pub last_copied_at: i64,
     pub pinned: bool,
+    /// Has a picture that was not searched for text yet.
+    pub unread_image: bool,
 }
 
 #[cfg(test)]

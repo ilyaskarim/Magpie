@@ -1,3 +1,8 @@
+# 28 December 2026
+
+- A small loader shows while Magpie reads the text in a copied picture (macOS).
+- Cmd+Backspace clears the search instead of deleting the selected item (macOS). Cmd with forward Delete still deletes it.
+
 # 27 December 2026
 
 - First public release: Magpie 0.3.0 for macOS, for Apple and Intel chips.

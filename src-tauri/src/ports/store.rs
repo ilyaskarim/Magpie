@@ -160,6 +160,7 @@ pub mod fakes {
                     created_at: c.at,
                     last_copied_at: c.at,
                     pinned: false,
+                    unread_image: c.image.is_some(),
                 },
             ));
             self.texts.push((c.id.clone(), c.plain_text.clone()));

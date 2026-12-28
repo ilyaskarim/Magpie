@@ -46,6 +46,19 @@ test("space opens the large preview without moving the cards", async ({ page }) 
   expect(await calls(page, "hide_window")).toHaveLength(1);
 });
 
+for (const label of ["preview", "main"] as const) {
+  test(`a picture shows a loader in ${label} until it was read`, async ({ page }) => {
+    await open(page, label);
+    const loader = page.getByTitle("Processing…");
+    await expect(loader).toHaveCount(0);
+    await page.evaluate(() => (window as any).setProcessing("2", true));
+    await expect(page.locator("#item-2").getByTitle("Processing…")).toBeVisible();
+    await expect(loader).toHaveCount(1);
+    await page.evaluate(() => (window as any).setProcessing("2", false));
+    await expect(loader).toHaveCount(0);
+  });
+}
+
 test("links show their site and colours their colour", async ({ page }) => {
   await open(page, "preview");
   await expect(page.locator("#item-5 b").first()).toHaveText("example.com");

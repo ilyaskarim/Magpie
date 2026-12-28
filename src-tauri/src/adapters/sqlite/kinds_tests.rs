@@ -317,8 +317,10 @@ fn text_in_pictures_is_found_until_the_picture_goes() {
     let id = s.record(&image(1, 5)).unwrap().id;
     let (next, png) = s.next_unread_image().unwrap().unwrap();
     assert_eq!((next.as_str(), png), (id.as_str(), Some(vec![1; 8])));
+    assert!(s.summary(&id).unwrap().unread_image);
     s.set_image_text(&id, "Invoice total").unwrap();
     assert!(s.next_unread_image().unwrap().is_none());
+    assert!(!s.summary(&id).unwrap().unread_image);
     let hits = |s: &SqliteStore| s.search(Some("invo"), false, 10).unwrap().len();
     assert_eq!(hits(&s), 1);
 
@@ -330,6 +332,17 @@ fn text_in_pictures_is_found_until_the_picture_goes() {
     s.record(&image(1, 9)).unwrap();
     assert_eq!(hits(&s), 1);
     s.set_image_text("gone", "x").unwrap();
+}
+
+#[test]
+fn a_picture_that_cannot_be_opened_does_not_hold_up_the_rest() {
+    let (dir, mut s) = temp_store();
+    let id = s.record(&image(1, 5)).unwrap().id;
+    let path = dir.path().join(format!("images/{id}.png"));
+    std::fs::remove_file(&path).unwrap();
+    // A folder in its place is there, but cannot be read.
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!(s.next_unread_image().unwrap(), Some((id, None)));
 }
 
 #[test]

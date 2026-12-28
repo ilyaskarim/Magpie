@@ -14,7 +14,8 @@ use super::state::{AppState, SharedStore};
 use super::{emit_history_changed, hotkey, settings, window};
 use crate::adapters::clipboard::SystemClipboard;
 use crate::adapters::{
-    IS_MACOS, SystemFileLocator, SystemPaster, SystemPlayer, SystemThumbnailer, WATCHES_PASTE,
+    IS_MACOS, RECOGNIZES_TEXT, SystemFileLocator, SystemPaster, SystemPlayer, SystemThumbnailer,
+    WATCHES_PASTE,
 };
 use crate::domain::file_ref::{FileState, is_video};
 use crate::domain::filter::Filter;
@@ -60,6 +61,8 @@ pub struct ItemSummaryDto {
     pub created_at: i64,
     pub last_copied_at: i64,
     pub pinned: bool,
+    /// Whether the text in its picture is still to be read.
+    pub processing: bool,
 }
 
 impl ItemSummaryDto {
@@ -86,6 +89,7 @@ impl ItemSummaryDto {
             created_at: i.created_at,
             last_copied_at: i.last_copied_at,
             pinned: i.pinned,
+            processing: RECOGNIZES_TEXT && i.unread_image,
         }
     }
 }
@@ -185,6 +189,10 @@ fn undo_delete_impl(state: &AppState) -> AppResult<Vec<String>> {
     lock(store(state)?).restore(items)?;
     // Only now, so that a failed undo can be tried again.
     let items = deleted.pop().unwrap_or_default();
+    // A picture may have been deleted before its text was read.
+    if let Some(reader) = state.reader.get() {
+        let _ = reader.send(());
+    }
     Ok(items.into_iter().map(|i| i.id).collect())
 }
 
@@ -760,7 +768,10 @@ mod tests {
             1
         );
         assert_eq!(count(), 1);
+        let (wake, woken) = std::sync::mpsc::channel();
+        state.reader.set(wake).unwrap();
         undo_delete_impl(&state).unwrap();
+        assert!(woken.try_recv().is_ok(), "restored items are looked at");
         undo_delete_impl(&state).unwrap();
         assert_eq!(count(), 2);
 
@@ -890,6 +901,7 @@ mod tests {
             created_at: 1,
             last_copied_at: 2,
             pinned: false,
+            unread_image: true,
         };
         let dto = ItemSummaryDto::new(item, Some(Path::new("/root")));
         let json = serde_json::to_value(&dto).unwrap();
@@ -901,6 +913,7 @@ mod tests {
         assert_eq!(json["imagePath"], picture.to_str().unwrap());
         assert_eq!(json["fileNames"], serde_json::json!(["a", "b", "c"]));
         assert_eq!(json["fileCount"], 4);
+        assert_eq!(json["processing"], RECOGNIZES_TEXT);
     }
 
     #[test]

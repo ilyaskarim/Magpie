@@ -28,6 +28,8 @@ export interface ItemSummary {
   /** Unix milliseconds UTC; the list is ordered by this, newest first. */
   lastCopiedAt: number;
   pinned: boolean;
+  /** Whether the text in its picture is still being read. */
+  processing: boolean;
 }
 
 export const DEFAULT_LIST_LIMIT = 500;

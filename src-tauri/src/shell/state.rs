@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use super::lifecycle::Lifecycle;
@@ -46,6 +47,8 @@ pub struct AppState {
     pub tray_press: Mutex<Option<ClickAction>>,
     /// The global shortcut is released while a new one is recorded.
     pub recording_shortcut: Mutex<bool>,
+    /// Has stored items looked at closer; see [`super::start_reader`].
+    pub reader: OnceLock<Sender<()>>,
     pub stack: StackState,
     pub lifecycle: Lifecycle,
 }
@@ -67,6 +70,7 @@ impl AppState {
             last_blur: Mutex::new(None),
             tray_press: Mutex::new(None),
             recording_shortcut: Mutex::new(false),
+            reader: OnceLock::new(),
             stack: StackState::default(),
             lifecycle: Lifecycle::default(),
         }
