@@ -62,9 +62,8 @@ Copy several things in a row, then paste them one by one in any app. macOS only.
 1. Download the `.dmg` from the
    [latest release](https://github.com/ilyaskarim/Magpie/releases/latest), open
    it and drag Magpie to Applications.
-2. Open Magpie. macOS blocks it the first time, because it is not notarised by
-   Apple. Go to **System Settings > Privacy & Security**, scroll down and choose
-   **Open Anyway**.
+2. Open Magpie. macOS blocks it the first time; see
+   [Known issues](#known-issues) for how to open it.
 3. To let Magpie paste for you, allow it under **Privacy & Security >
    Accessibility** when it asks.
 
@@ -75,6 +74,25 @@ Magpie has no Dock icon; look for the bird in the menu bar.
 | macOS | Available, for Apple and Intel chips. Tested on macOS 26. |
 | Windows | In Progress (Can be tested). [Build it from source](#development); it does not paste by itself or ignore apps yet. |
 | Linux | Planned. |
+
+## Known issues
+
+### macOS says "Magpie" Not Opened
+
+The first time you open a downloaded version, macOS warns that "Apple could not
+verify 'Magpie' is free of malware". This appears because Magpie is not yet
+notarised by Apple; it does not mean that malware was found.
+
+To open it:
+
+1. Choose **Done** in the warning, not **Move to Trash**.
+2. Go to **System Settings > Privacy & Security** and scroll down to
+   **Security**.
+3. Next to "Magpie was blocked to protect your Mac", choose **Open Anyway** and
+   confirm.
+
+You may need to do this again after downloading an update. I will work on fixing
+this in a future release.
 
 ## Shortcuts
 
