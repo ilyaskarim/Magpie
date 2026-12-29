@@ -103,6 +103,15 @@ impl Organizer for SqliteStore {
         let tx = self.conn.transaction().map_err(db_err)?;
         for item in items {
             tx.execute(sql, [list, item]).map_err(db_err)?;
+            if included {
+                // What is in a list is kept for good.
+                tx.execute(
+                    "UPDATE items SET expires_at = NULL WHERE id IN
+                        (SELECT item_id FROM list_items WHERE list_id = ?1 AND item_id = ?2)",
+                    [list, item],
+                )
+                .map_err(db_err)?;
+            }
         }
         tx.commit().map_err(db_err)
     }
@@ -149,8 +158,8 @@ impl Organizer for SqliteStore {
         self.conn
             .execute(
                 "INSERT INTO items (id, kind, content_hash, plain_text, flavor, name,
-                                    source_app, created_at, last_copied_at)
-                 SELECT ?2, 'text', ?3, ?4, ?5, ?6, source_app, ?7, ?7 FROM items WHERE id = ?1",
+                                    source_app, created_at, last_copied_at, expires_at)
+                 SELECT ?2, 'text', ?3, ?4, ?5, ?6, source_app, ?7, ?7, expires_at FROM items WHERE id = ?1",
                 params![
                     id,
                     new_id,

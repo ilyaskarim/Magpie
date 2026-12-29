@@ -1,6 +1,8 @@
 //! SQLite history store (AD-16): `seq` primary key, stable `id`, FTS5 index
 //! kept in sync by triggers, WAL journal.
 
+#[cfg(test)]
+mod expiry_tests;
 mod files;
 mod images;
 #[cfg(test)]
@@ -10,7 +12,9 @@ mod organize;
 #[cfg(test)]
 mod organize_tests;
 
+use std::cell::Cell;
 use std::path::Path;
+use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -31,12 +35,15 @@ use images::ImageFiles;
 /// loaded for a list.
 const PREVIEW_FETCH_CHARS: i64 = 2000;
 
+/// How long to wait for others that use the database.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// The columns [`SummaryRow::read`] expects; `?1` is [`PREVIEW_FETCH_CHARS`].
 const SELECT_SUMMARY: &str = "
     SELECT id, kind, substr(ltrim(plain_text, ' ' || char(9, 10, 13)), 1, ?1), source_app,
            created_at, last_copied_at, pinned,
            image_path, image_width, image_height, file_paths, flavor, name,
-           image_path IS NOT NULL AND image_text IS NULL
+           image_path IS NOT NULL AND image_text IS NULL, expires_at
     FROM items";
 
 pub(crate) fn db_err(e: rusqlite::Error) -> CoreError {
@@ -46,6 +53,8 @@ pub(crate) fn db_err(e: rusqlite::Error) -> CoreError {
 pub struct SqliteStore {
     conn: Connection,
     images: ImageFiles,
+    /// The journal may still hold deleted content; so it may after a crash.
+    journal_dirty: Cell<bool>,
 }
 
 impl SqliteStore {
@@ -54,8 +63,7 @@ impl SqliteStore {
     pub fn open(path: &Path) -> CoreResult<Self> {
         let mut conn = Connection::open(path)
             .map_err(|e| CoreError::Storage(format!("could not open {}: {e}", path.display())))?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(db_err)?;
+        conn.busy_timeout(BUSY_TIMEOUT).map_err(db_err)?;
         // journal_mode returns the resulting mode as a row.
         let _mode: String = conn
             .query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))
@@ -78,7 +86,11 @@ impl SqliteStore {
         )
         .map_err(db_err)?;
         let images = ImageFiles::open(path.parent().unwrap_or(Path::new("")))?;
-        let store = Self { conn, images };
+        let store = Self {
+            conn,
+            images,
+            journal_dirty: Cell::new(true),
+        };
         store.fill_image_sizes().map_err(db_err)?;
         Ok(store)
     }
@@ -142,14 +154,18 @@ impl SqliteStore {
     }
 
     /// Empties the journal, which still holds what was just deleted. A
-    /// failure is logged only: the next deletion or clean exit does it.
+    /// failure is logged and remembered for [`Store::clean_journal`].
     fn empty_journal(&self) {
         let result = self
             .conn
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
-        if let Err(e) = result {
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                // Whether something else still reads from it.
+                r.get::<_, bool>(0)
+            });
+        if let Err(e) = &result {
             eprintln!("could not empty the database journal: {e}");
         }
+        self.journal_dirty.set(!matches!(result, Ok(false)));
     }
 
     #[cfg(test)]
@@ -171,11 +187,13 @@ impl Store for SqliteStore {
             "INSERT INTO items
                 (id, kind, content_hash, plain_text, html, image_path, image_width,
                  image_height, file_paths, source_app, created_at, last_copied_at, flavor,
-                 image_bytes)
-             VALUES (?1, ?2, ?3, nullif(?4, ''), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13)
+                 image_bytes, expires_at)
+             VALUES (?1, ?2, ?3, nullif(?4, ''), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13,
+                     ?14)
              ON CONFLICT (content_hash) DO UPDATE SET
                 last_copied_at = excluded.last_copied_at,
-                source_app = COALESCE(excluded.source_app, items.source_app)
+                source_app = COALESCE(excluded.source_app, items.source_app),
+                expires_at = iif(items.expires_at IS NULL, NULL, excluded.expires_at)
              RETURNING id",
             params![
                 c.id,
@@ -190,7 +208,8 @@ impl Store for SqliteStore {
                 c.source_app,
                 c.at,
                 c.flavor().map(Flavor::as_str),
-                c.image.as_ref().map(byte_count)
+                c.image.as_ref().map(byte_count),
+                c.expires_at
             ],
             |r| r.get(0),
         );
@@ -327,7 +346,7 @@ impl Store for SqliteStore {
         let changed = self
             .conn
             .execute(
-                "UPDATE items SET pinned = ?2 WHERE id = ?1",
+                "UPDATE items SET pinned = ?2, expires_at = iif(?2, NULL, expires_at) WHERE id = ?1",
                 params![id, pinned],
             )
             .map_err(db_err)?;
@@ -458,6 +477,44 @@ impl Store for SqliteStore {
         Ok(removed.len())
     }
 
+    fn remove_expired(&mut self, now: i64) -> CoreResult<usize> {
+        // Only text has a time limit, so no image files go with it.
+        let removed = self
+            .conn
+            .execute("DELETE FROM items WHERE expires_at <= ?1", [now])
+            .map_err(db_err)?;
+        if removed > 0 {
+            self.journal_dirty.set(true);
+        }
+        Ok(removed)
+    }
+
+    fn clean_journal(&mut self) -> bool {
+        if !self.journal_dirty.get() {
+            return true;
+        }
+        // The caller tries again, so the store is not held up meanwhile.
+        if let Err(e) = self.conn.busy_timeout(Duration::ZERO) {
+            eprintln!("could not empty the database journal: {e}");
+            return false;
+        }
+        self.empty_journal();
+        if let Err(e) = self.conn.busy_timeout(BUSY_TIMEOUT) {
+            eprintln!("could not set how long to wait for the database: {e}");
+        }
+        !self.journal_dirty.get()
+    }
+
+    fn next_expiry(&self) -> CoreResult<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT min(expires_at) FROM items WHERE expires_at IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(db_err)
+    }
+
     fn delete(&mut self, ids: &[String]) -> CoreResult<Vec<DeletedItem>> {
         let mut deleted = Vec::new();
         let mut image_paths = Vec::new();
@@ -474,7 +531,8 @@ impl Store for SqliteStore {
                     "DELETE FROM items WHERE id = ?1
                      RETURNING kind, content_hash, plain_text, html, file_paths, source_app,
                                created_at, last_copied_at, pinned,
-                               image_path, image_width, image_height, image_text, flavor, name",
+                               image_path, image_width, image_height, image_text, flavor, name,
+                               expires_at",
                     [id],
                     |r| {
                         let item = DeletedItem {
@@ -498,6 +556,7 @@ impl Store for SqliteStore {
                             created_at: r.get(6)?,
                             last_copied_at: r.get(7)?,
                             pinned: r.get(8)?,
+                            expires_at: r.get(15)?,
                         };
                         let kind: String = r.get(0)?;
                         let files: Option<String> = r.get(4)?;
@@ -548,9 +607,9 @@ impl Store for SqliteStore {
                 "INSERT INTO items
                     (id, kind, content_hash, plain_text, html, image_path, image_width,
                      image_height, file_paths, source_app, created_at, last_copied_at, pinned,
-                     image_text, flavor, name, image_bytes)
+                     image_text, flavor, name, image_bytes, expires_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                         ?16, ?17)
+                         ?16, ?17, ?18)
                  ON CONFLICT DO NOTHING",
                 params![
                     item.id,
@@ -569,7 +628,8 @@ impl Store for SqliteStore {
                     item.image_text,
                     item.flavor.map(Flavor::as_str),
                     item.name,
-                    image.map(byte_count)
+                    image.map(byte_count),
+                    item.expires_at
                 ],
             );
             // Not inserted: nothing refers to the file just written.
@@ -638,6 +698,7 @@ impl SummaryRow {
                 last_copied_at: r.get(5)?,
                 pinned: r.get::<_, i64>(6)? != 0,
                 unread_image: r.get(13)?,
+                expires_at: r.get(14)?,
             },
         })
     }

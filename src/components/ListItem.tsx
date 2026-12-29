@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { moves } from "../motion";
 import { commandKey } from "../platform";
 import { relativeTime } from "../time";
+import { Expiry } from "./Expiry";
 import { FileThumbnail } from "./FileThumbnail";
 import { Swatch } from "./FlavoredText";
 import { Highlight } from "./Highlight";
@@ -52,6 +53,7 @@ export function ListItem({ item, selected, current, showActions, number, resets,
           <span className="row-meta">
             {item.sourceApp ? `${item.sourceApp}, ${when}` : when}
           </span>
+          <Expiry at={item.expiresAt} />
         </div>
         {item.imageUrl && item.kind === "image" && (
           <img src={item.imageUrl} alt="" loading="lazy" draggable={false} />

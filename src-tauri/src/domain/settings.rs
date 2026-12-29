@@ -9,6 +9,34 @@ use super::sound::SoundName;
 pub const MAX_AGE_DAYS: i64 = 3_650;
 pub const MAX_ITEMS: i64 = 100_000;
 
+/// What happens to a copy that is likely a password, key or card number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Secrets {
+    After1Min,
+    After5Min,
+    After10Min,
+    After30Min,
+    /// It is not stored at all.
+    Never,
+    /// It is kept like everything else.
+    Keep,
+}
+
+impl Secrets {
+    /// How long one is kept, in milliseconds, if it is deleted by itself.
+    pub fn lifetime_ms(self) -> Option<i64> {
+        let minutes = match self {
+            Self::After1Min => 1,
+            Self::After5Min => 5,
+            Self::After10Min => 10,
+            Self::After30Min => 30,
+            Self::Never | Self::Keep => return None,
+        };
+        Some(minutes * 60_000)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -31,6 +59,8 @@ pub struct Settings {
     pub max_items: i64,
     /// App names; copies from them are never read.
     pub ignored_apps: Vec<String>,
+    /// Applies to later copies only.
+    pub secrets: Secrets,
 }
 
 impl Default for Settings {
@@ -48,6 +78,7 @@ impl Default for Settings {
             max_age_days: 90,
             max_items: 5_000,
             ignored_apps: Vec::new(),
+            secrets: Secrets::After1Min,
         }
     }
 }
@@ -192,6 +223,29 @@ mod tests {
             partial.animations,
             "on for settings saved before it existed"
         );
+        assert_eq!(partial.secrets, Secrets::After1Min, "on after the update");
+    }
+
+    #[test]
+    fn secrets_setting_has_stable_names_and_times() {
+        for (name, minutes) in [
+            ("after1Min", Some(1)),
+            ("after5Min", Some(5)),
+            ("after10Min", Some(10)),
+            ("after30Min", Some(30)),
+            ("never", None),
+            ("keep", None),
+        ] {
+            let json = format!(r#"{{"secrets":"{name}"}}"#);
+            let settings = Settings::from_json(&json, true).unwrap();
+            assert_eq!(settings.secrets.lifetime_ms(), minutes.map(|m| m * 60_000));
+            assert!(
+                settings
+                    .to_json()
+                    .unwrap()
+                    .contains(&json[1..json.len() - 1])
+            );
+        }
     }
 
     #[test]

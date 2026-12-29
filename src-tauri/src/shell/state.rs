@@ -49,6 +49,8 @@ pub struct AppState {
     pub recording_shortcut: Mutex<bool>,
     /// Has stored items looked at closer; see [`super::start_reader`].
     pub reader: OnceLock<Sender<()>>,
+    /// Has the next time limit looked up; see [`super::start_expiry`].
+    pub expiry: OnceLock<Sender<()>>,
     pub stack: StackState,
     pub lifecycle: Lifecycle,
 }
@@ -71,6 +73,7 @@ impl AppState {
             tray_press: Mutex::new(None),
             recording_shortcut: Mutex::new(false),
             reader: OnceLock::new(),
+            expiry: OnceLock::new(),
             stack: StackState::default(),
             lifecycle: Lifecycle::default(),
         }

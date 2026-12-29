@@ -22,7 +22,7 @@ use crate::domain::{Recorded, TargetApp};
 use crate::ports::{Frontmost, Paster, Store};
 use crate::services::capture::lock;
 use crate::services::paste::{self, PasteOutcome};
-use crate::services::stack::{EntryView, Stack};
+use crate::services::stack::{EntryView, Stack, still_there};
 use crate::services::{files, now_ms};
 
 pub const STACK: &str = "stack";
@@ -226,6 +226,27 @@ pub fn copied<R: Runtime>(app: &AppHandle<R>, recorded: &Recorded) {
     load_next(app);
 }
 
+/// Items were deleted by their time limit: an open stack must not go on
+/// showing their text.
+pub fn label_deleted<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<AppState>();
+    let own = &state.stack;
+    let Ok(store) = &state.store else { return };
+    // One lock at a time.
+    let ids = lock(&own.stack)
+        .as_ref()
+        .map(Stack::ids)
+        .unwrap_or_default();
+    let left = still_there(store, ids.clone());
+    // Not through `change`, which would keep a finished stack from closing.
+    let relabelled = lock(&own.stack)
+        .as_mut()
+        .is_some_and(|s| s.label_deleted(&ids, &left));
+    if relabelled {
+        changed(app);
+    }
+}
+
 /// Cmd+V was pressed in another app.
 fn pasted<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<AppState>();
@@ -391,6 +412,9 @@ pub fn paste_rest_of_stack(
         .map(Stack::rest)
         .unwrap_or_default();
     let store = store(&state)?;
+    // A likely secret can have been deleted by itself meanwhile; the others
+    // are still pasted.
+    let rest = still_there(store, rest);
     for id in &rest {
         files::follow(&**store, &SystemFileLocator, id)?;
     }

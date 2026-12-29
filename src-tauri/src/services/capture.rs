@@ -2,12 +2,14 @@
 //! was copied and record it. Runs on its own thread under a supervisor (AD-11, AD-18).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::domain::error::CoreResult;
 use crate::domain::item::MAX_IMAGE_BYTES;
 use crate::domain::privacy::should_capture;
+use crate::domain::settings::Secrets;
 use crate::domain::{ClipboardContent, CoreError, NewCapture, Recorded, Settings};
 use crate::ports::{ClipboardReader, ClipboardSequence, ClipboardWatch, Frontmost, Store};
 use crate::services::paste::OwnWrites;
@@ -22,8 +24,8 @@ pub fn lock<S: ?Sized>(store: &Mutex<S>) -> MutexGuard<'_, S> {
 const MAX_ATTEMPTS: usize = 3;
 
 /// Handles one clipboard change. Returns what was recorded, or `None` if the
-/// change was skipped (Magpie's own write, private, nothing worth keeping, or
-/// never still long enough to read).
+/// change was skipped (Magpie's own write, private, a likely secret that is
+/// not to be saved, nothing worth keeping, or never still long enough to read).
 pub fn capture_once<C, F, S>(
     reader: &C,
     frontmost: &F,
@@ -54,9 +56,16 @@ where
         if reader.sequence()? != sequence {
             continue;
         }
-        let Some(capture) = NewCapture::from_clipboard(content, source_app, now) else {
+        let Some(mut capture) = NewCapture::from_clipboard(content, source_app, now) else {
             return Ok(None);
         };
+        if capture.is_secret() {
+            if settings.secrets == Secrets::Never {
+                return Ok(None);
+            }
+            let lifetime = settings.secrets.lifetime_ms();
+            capture.expires_at = lifetime.map(|ms| now.saturating_add(ms));
+        }
         return lock(store).record(&capture).map(Some);
     }
     Ok(None)
@@ -130,6 +139,14 @@ where
             Err(e) => eprintln!("capture: {e}"),
         },
     )
+}
+
+/// Wakes the threads that look at new items.
+pub fn tell_all(listeners: &[Sender<()>]) {
+    for listener in listeners {
+        // Fails only where nothing listens.
+        let _ = listener.send(());
+    }
 }
 
 /// How one supervised run ended.
@@ -331,6 +348,61 @@ mod tests {
             assert_eq!(items.len(), 2);
             assert_eq!(items[0].id, first.id);
             assert!(items[0].pinned);
+        }
+    }
+
+    #[test]
+    fn likely_secrets_get_a_time_limit_or_are_not_saved() {
+        let store = Mutex::new(MemoryStore::default());
+        let with = |secrets| Settings {
+            secrets,
+            ..Settings::default()
+        };
+        let copy = |text: &str, secrets, at| {
+            capture_with(&FakeClipboard::with_text(text), &store, &with(secrets), at)
+        };
+        let limit = |r: &Recorded| lock(&store).summary(&r.id).unwrap().expires_at;
+
+        let plain = copy("just words", Secrets::After1Min, 1).unwrap();
+        assert_eq!(limit(&plain), None);
+        assert!(copy("Tr0ub4dor&3", Secrets::Never, 1).is_none());
+        assert_eq!(lock(&store).list_recent(9).unwrap().len(), 1);
+
+        let first = copy("Tr0ub4dor&3", Secrets::After1Min, 1).unwrap();
+        assert_eq!(limit(&first), Some(60_001));
+        // Copied again: one item, and the time starts again.
+        let again = copy("Tr0ub4dor&3", Secrets::After5Min, 1_000).unwrap();
+        assert_eq!((again.id.as_str(), again.inserted), (&*first.id, false));
+        assert_eq!(limit(&again), Some(301_000));
+        // Kept from now on, whatever the setting is later.
+        copy("Tr0ub4dor&3", Secrets::Keep, 2_000).unwrap();
+        copy("Tr0ub4dor&3", Secrets::After1Min, 3_000).unwrap();
+        assert_eq!(limit(&first), None);
+    }
+
+    #[test]
+    fn formatted_secrets_count_but_files_and_pictures_do_not() {
+        let settings = Settings {
+            secrets: Secrets::Never,
+            ..Settings::default()
+        };
+        let store = Mutex::new(MemoryStore::default());
+        let text = || FakeClipboard::with_text("Tr0ub4dor&3");
+        let html = FakeClipboard {
+            html: Some("<b>Tr0ub4dor&amp;3</b>".into()),
+            ..text()
+        };
+        assert!(capture_with(&html, &store, &settings, 1).is_none());
+        let files = FakeClipboard {
+            files: vec!["/tmp/Tr0ub4dor&3".into()],
+            ..text()
+        };
+        let picture = FakeClipboard {
+            text: Some("Tr0ub4dor&3".into()),
+            ..FakeClipboard::with_image([1; 4])
+        };
+        for clip in [files, picture] {
+            assert!(capture_with(&clip, &store, &settings, 1).is_some());
         }
     }
 

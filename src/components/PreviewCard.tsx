@@ -1,6 +1,7 @@
 import type { ItemSummary } from "../api";
 import { commandKey } from "../platform";
 import { relativeTime } from "../time";
+import { Expiry } from "./Expiry";
 import { FileThumbnail } from "./FileThumbnail";
 import { LinkText, Swatch } from "./FlavoredText";
 import { Highlight } from "./Highlight";
@@ -92,6 +93,7 @@ export function PreviewCard({ item, selected, showActions, number, query, now, v
         )}
         <CardContent item={item} query={query} visits={visits} />
       </div>
+      <Expiry at={item.expiresAt} />
       <div className="card-footer">
         <span className="card-meta">
           {item.sourceApp && <b>{item.sourceApp}</b>}

@@ -11,7 +11,7 @@ function install({ label, start }: { label: Label; start: Record<string, unknown
   const now = Date.now();
   const minute = 60_000;
   const item = (id: string, kind: string, preview: string, app: string, ago: number, more = {}) => ({
-    id, kind, preview, name: null, flavor: null, imagePath: null, fileNames: [], fileCount: 0, sourceApp: app, processing: false,
+    id, kind, preview, name: null, flavor: null, imagePath: null, fileNames: [], fileCount: 0, sourceApp: app, processing: false, expiresAt: null,
     pinned: false, createdAt: now, lastCopiedAt: now - ago * minute, ...more,
   });
   let items: any[] = [
@@ -29,7 +29,7 @@ function install({ label, start }: { label: Label; start: Record<string, unknown
     shortcut: "CmdOrCtrl+Shift+V", shortcutLabel: "⌘ ⇧ V", shortcutMenuLabel: "⇧⌘V", shortcutProblem: null,
     launchAtLogin: false, plainText: false, animations: false, paused: false, copySound: "Chirp",
     pasteSound: "Chirp", stackShortcut: "CmdOrCtrl+Shift+C", stackShortcutLabel: "⌘ ⇧ C",
-    stackShortcutMenuLabel: "⇧⌘C", stackShortcutProblem: null, offersStack: true, volume: 60, maxAgeDays: 90, maxItems: 5000, ignoredApps: ["Bank"], ...start,
+    stackShortcutMenuLabel: "⇧⌘C", stackShortcutProblem: null, offersStack: true, volume: 60, maxAgeDays: 90, maxItems: 5000, ignoredApps: ["Bank"], secrets: "after1Min", ...start,
   };
   let lists = [
     { id: "r", name: "Replies", items: ["1", "7"] },
@@ -49,6 +49,10 @@ function install({ label, start }: { label: Label; start: Record<string, unknown
   w.settings = settings;
   w.setProcessing = (id: string, processing: boolean) => {
     items = items.map((i) => (i.id === id ? { ...i, processing } : i));
+    w.fire("history-changed");
+  };
+  w.setExpiry = (id: string, expiresAt: number | null) => {
+    items = items.map((i) => (i.id === id ? { ...i, expiresAt } : i));
     w.fire("history-changed");
   };
   w.fire = (event: string, payload?: unknown) =>

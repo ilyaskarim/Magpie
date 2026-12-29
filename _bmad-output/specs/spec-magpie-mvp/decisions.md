@@ -468,3 +468,31 @@ ones where a reasonable person might have chosen differently:
 - **Chosen:** `tauri.conf.json` points to `package.json`, so that is the app's
   version. `Cargo.toml` cannot read it from there and repeats it; a check on
   GitHub fails if the numbers differ.
+
+### Likely secrets are recognised by how they look, and deleted soon
+
+- **Chosen:** a pure function, `domain::secret::is_secret`, looks at newly
+  copied text: the start of well-known keys (in up to 4,000 bytes), private key
+  blocks with a key in them, card numbers with a known issuer and a right check digit, and single
+  words that look like passwords. What it finds gets a time limit
+  (`items.expires_at`), 1 minute by default.
+- **Alternatives:** an entropy score alone, which also hits file names and
+  identifiers; a library of rules, which is large and made for source code.
+- When in doubt it is not a secret, because the item would be deleted. Plain
+  words joined by dots, dashes or `&` ("iPhone-15-Pro"), versions, file names, paths, links,
+  hashes, code and scripts written without spaces are left out. The kind of password that macOS suggests is a
+  rule of its own, since it looks like joined words.
+- **Limits:** it misses short and simple passwords, passphrases, keys in hex and
+  secrets inside sentences or links. Random ids can be taken for a secret.
+  Numbers with 13 digits are never cards, because barcodes have as many. An
+  item from before 0.4.0 gets no time limit when it is copied again; it has to
+  be deleted first. Magpie has to be running to delete an item on time;
+  otherwise it does so at the next start.
+- Pinning or adding to a list ends the time limit for good. Copying the item
+  again starts it again; pasting, naming or editing it does not change it, and
+  "Save as new" takes it over.
+- A thread sleeps until the next time limit, at most 10 seconds at a time, as
+  its sleep stands still while the computer sleeps. With nothing waiting it
+  does not wake up. The journal is emptied after the deletion; if something
+  else is reading the database, the thread tries again until it is.
+- An open Paste Stack shows "Deleted" in place of a deleted item's text.

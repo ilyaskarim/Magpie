@@ -51,6 +51,7 @@
 
 .sound-picker { display: flex; gap: 6px; }
 .sound-picker select { width: 104px; }
+.group select { min-width: 0; }
 .play-button {
   display: flex;
   align-items: center;
