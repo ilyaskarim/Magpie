@@ -3,6 +3,7 @@
 - Likely passwords, API keys, private keys and card numbers are deleted 1 minute after you copied them. They show how long they have left.
 - A new setting changes that to 5, 10 or 30 minutes, never saves them, or keeps them like everything else. Pinning one or adding it to a list keeps it.
 - They are recognised by how they look, on your computer only, so Magpie can miss some. Items already in your history are not checked.
+- Fixed in 0.4.1: Magpie no longer shows up in the Dock and the Cmd+Tab app switcher when you open it while it is already running (macOS).
 
 # 28 December 2026
 
