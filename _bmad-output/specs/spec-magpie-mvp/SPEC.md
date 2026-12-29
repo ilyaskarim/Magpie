@@ -38,8 +38,8 @@ A vision plus an opportunity. Paste-style clipboard history is valuable, but the
   - **intent:** The user can pin and unpin items, pinned items survive cleanup, and pinned items can be viewed on their own.
   - **success:** A pinned item survives a retention run that removes all its unpinned peers, and appears in the pinned view.
 - **CAP-7**
-  - **intent:** Sensitive copies are not recorded: concealed items from password managers, items from user-listed ignored apps, and anything copied while capture is paused.
-  - **success:** Fake-clipboard tests show items with `org.nspasteboard.ConcealedType` / `ExcludeClipboardContentFromMonitorProcessing`, from an ignored app, or during pause are not stored.
+  - **intent:** Sensitive copies are not recorded: concealed items from password managers, items from user-listed ignored apps, and anything copied while capture is paused. Copied text that is likely a password, API key, private key or card number is recognised on the computer and deleted after 1 minute by default; the user can choose 5, 10 or 30 minutes, never to save it, or to keep it.
+  - **success:** Fake-clipboard tests show items with `org.nspasteboard.ConcealedType` / `ExcludeClipboardContentFromMonitorProcessing`, from an ignored app, or during pause are not stored. A likely secret is gone from the list, the search and the database file within 15 seconds of its time limit, also after a restart or sleep, unless it was pinned or put in a list; until then it shows the time left. With "never save" it is not written, makes no sound and does not join the Paste Stack. Recognition can miss secrets, and items from before are not checked.
 - **CAP-8**
   - **intent:** History is trimmed by configurable maximum age and maximum count; pinned items are exempt; image data lives as files on disk and is deleted with its row.
   - **success:** After a retention run, no unpinned item is older than the age limit, the unpinned count is within the count limit, and no orphaned image files remain.

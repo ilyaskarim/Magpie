@@ -9,6 +9,7 @@ pub mod item;
 pub mod organize;
 pub mod privacy;
 pub mod search;
+pub mod secret;
 pub mod settings;
 pub mod shortcut;
 pub mod sound;

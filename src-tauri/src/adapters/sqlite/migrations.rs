@@ -167,6 +167,13 @@ CREATE TRIGGER items_fts_au AFTER UPDATE OF plain_text, image_text, name ON item
 END;
 "#;
 
+/// When a likely secret is deleted by itself; null for everything else, and
+/// so for every item from before.
+const V5: &str = r#"
+ALTER TABLE items ADD COLUMN expires_at INTEGER;
+CREATE INDEX items_expires_at ON items (expires_at) WHERE expires_at IS NOT NULL;
+"#;
+
 /// Finds the links and colours among the items stored before V3.
 fn fill_flavors(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     let texts: Vec<(i64, String)> = tx
@@ -185,7 +192,7 @@ fn fill_flavors(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     Ok(())
 }
 
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5];
 
 /// The schema version this build expects.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -220,3 +227,6 @@ pub fn migrate(conn: &mut Connection) -> CoreResult<()> {
 
 #[cfg(test)]
 pub(super) const V1_FOR_TESTS: &str = V1;
+/// The schema of version 0.3.
+#[cfg(test)]
+pub(super) const V4_FOR_TESTS: &[&str] = &[V1, V2, V3, V4];

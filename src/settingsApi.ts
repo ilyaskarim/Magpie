@@ -3,6 +3,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type SoundName = "Chirp" | "Tap" | "Pop" | "None";
+/** What happens to likely passwords, keys and card numbers. */
+export type Secrets = "after1Min" | "after5Min" | "after10Min" | "after30Min" | "never" | "keep";
 export type SoundKind = "copy" | "paste";
 
 export interface Settings {
@@ -22,6 +24,8 @@ export interface Settings {
   maxAgeDays: number;
   maxItems: number;
   ignoredApps: string[];
+  /** Applies to later copies only. */
+  secrets: Secrets;
 }
 
 /** Mirrors `SettingsDto`: the settings plus how to show the shortcut. */

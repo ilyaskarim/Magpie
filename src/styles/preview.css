@@ -98,6 +98,7 @@
 .card-meta span { flex: none; color: var(--muted); }
 .card-footer .pin-icon { margin: 0 6px; color: var(--accent); }
 .card-footer .processing { margin: 0 6px; }
+.card > .expiry { flex: none; padding: 0 12px 5px; font-size: 12px; line-height: 16px; }
 .card .item-actions { display: flex; flex-direction: row-reverse; gap: 6px; }
 .card .pill { height: 25px; padding: 0 12px; font-size: 12px; }
 

@@ -1,6 +1,7 @@
 import { itemText, type ItemSummary } from "../api";
 import { useWhenVisible } from "../hooks/useWhenVisible";
 import { relativeTime } from "../time";
+import { Expiry } from "./Expiry";
 import { Swatch } from "./FlavoredText";
 import { HtmlPreview } from "./HtmlPreview";
 import { LargeFile } from "./LargeFile";
@@ -69,6 +70,7 @@ export function LargePreview({ item, now, visits }: { item: ItemSummary; now: nu
         {item.name && <b className="item-name">{item.name}</b>}
         {item.sourceApp && <b>{item.sourceApp}</b>}
         <span>{relativeTime(item.lastCopiedAt, now)}</span>
+        <Expiry at={item.expiresAt} />
         {item.kind === "image" && <span>{item.preview}</span>}
         {item.fileCount > shown && <span>+{item.fileCount - shown} more files</span>}
       </footer>

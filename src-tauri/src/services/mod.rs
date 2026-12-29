@@ -1,6 +1,7 @@
 //! Use cases that combine ports. Cfg-free and Tauri-free.
 
 pub mod capture;
+pub mod expiry;
 pub mod files;
 pub mod paste;
 pub mod recognition;

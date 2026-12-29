@@ -3,6 +3,7 @@ import { useSave } from "../hooks/useSettings";
 import { ClearHistory } from "./ClearHistory";
 import { IgnoredApps } from "./IgnoredApps";
 import { LimitSettings } from "./LimitSettings";
+import { SecretSettings } from "./SecretSettings";
 import { ErrorRow, Row, Switch } from "./settingsControls";
 import { ShortcutField } from "./ShortcutField";
 import { SoundSettings } from "./SoundSettings";
@@ -63,6 +64,7 @@ export function SettingsTab({ settings }: { settings: SettingsView | null }) {
           </section>
           <SoundSettings settings={settings} />
           <LimitSettings settings={settings} />
+          <SecretSettings settings={settings} />
           <ClearHistory />
           <IgnoredApps apps={settings.ignoredApps} />
         </div>

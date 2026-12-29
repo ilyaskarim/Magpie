@@ -110,9 +110,11 @@ pub fn run() {
             if let Ok(store) = &state.store {
                 shell::start_retention_timer(handle, store.clone());
                 let reader = shell::start_reader(handle, store.clone());
+                let expiry = shell::start_expiry(handle, store.clone());
                 // Set only here.
                 let _ = state.reader.set(reader.clone());
-                shell::start_watcher(handle, store.clone(), reader);
+                let _ = state.expiry.set(expiry.clone());
+                shell::start_watcher(handle, store.clone(), [reader, expiry]);
             }
             Ok(())
         });

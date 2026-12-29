@@ -168,9 +168,34 @@ pub fn start_reader<R: Runtime>(app: &AppHandle<R>, store: SharedStore) -> Sende
     wake
 }
 
+/// Deletes likely secrets once their time is up, on a thread of its own:
+/// first what became overdue while Magpie was closed. Anything sent to the
+/// returned channel makes it look up the next time limit; while there is
+/// none, it sleeps.
+pub fn start_expiry<R: Runtime>(app: &AppHandle<R>, store: SharedStore) -> Sender<()> {
+    let (wake, woken) = channel();
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("expiry".into())
+        .spawn(move || {
+            services::expiry::watch(&*store, &woken, &services::now_ms, &|| {
+                emit_history_changed(&app);
+                stack::label_deleted(&app);
+            });
+        });
+    if let Err(e) = spawned {
+        eprintln!("could not start deleting items by their time limit: {e}");
+    }
+    wake
+}
+
 /// Starts the supervised capture watcher on its own thread (AD-11, AD-18).
-/// `recorded` is told about every copy.
-pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore, recorded: Sender<()>) {
+/// Each of `recorded` is told about every copy.
+pub fn start_watcher<R: Runtime>(
+    app: &AppHandle<R>,
+    store: SharedStore,
+    recorded: [Sender<()>; 2],
+) {
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("capture-watcher".into())
@@ -183,8 +208,7 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>, store: SharedStore, recorde
                 emit_history_changed(&app);
                 run_retention(&app, &store);
                 stack::copied(&app, copy);
-                // Fails only where nothing listens.
-                let _ = recorded.send(());
+                services::capture::tell_all(&recorded);
             };
             services::capture::supervise(|| {
                 let reader = SystemClipboard::new()?;

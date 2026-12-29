@@ -14,16 +14,18 @@ pub trait Organizer {
     /// The ids of the lists that have all of `items`.
     fn lists_with(&self, items: &[String]) -> CoreResult<Vec<String>>;
 
-    /// Puts items in a list, or takes them out.
+    /// Puts items in a list, which ends their time limit, or takes them out.
     fn set_in_list(&mut self, list: &str, items: &[String], included: bool) -> CoreResult<()>;
 
     /// Gives an item a name, or removes it.
     fn rename_item(&mut self, id: &str, name: Option<&str>) -> CoreResult<()>;
 
-    /// Replaces the text of a text item, and its name. Formatting goes.
+    /// Replaces the text of a text item, and its name. Formatting goes, a time
+    /// limit stays.
     fn edit_item(&mut self, id: &str, name: Option<&str>, text: &str) -> CoreResult<()>;
 
-    /// Adds a text item `new_id` that comes from the same app as `id`.
+    /// Adds a text item `new_id` that comes from the same app as `id` and has
+    /// the same time limit.
     fn add_edited(
         &mut self,
         id: &str,

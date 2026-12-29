@@ -30,6 +30,8 @@ export interface ItemSummary {
   pinned: boolean;
   /** Whether the text in its picture is still being read. */
   processing: boolean;
+  /** When it is deleted by itself (Unix milliseconds UTC); null if never. */
+  expiresAt: number | null;
 }
 
 export const DEFAULT_LIST_LIMIT = 500;

@@ -21,6 +21,7 @@ use crate::domain::file_ref::{FileState, is_video};
 use crate::domain::filter::Filter;
 use crate::domain::flavor::Flavor;
 use crate::domain::item::file_name;
+use crate::domain::settings::Secrets;
 use crate::domain::sound::{SoundKind, SoundName};
 use crate::domain::{ItemSummary, Settings, shortcut};
 use crate::ports::{
@@ -63,6 +64,8 @@ pub struct ItemSummaryDto {
     pub pinned: bool,
     /// Whether the text in its picture is still to be read.
     pub processing: bool,
+    /// When it is deleted by itself, if it is.
+    pub expires_at: Option<i64>,
 }
 
 impl ItemSummaryDto {
@@ -90,6 +93,7 @@ impl ItemSummaryDto {
             last_copied_at: i.last_copied_at,
             pinned: i.pinned,
             processing: RECOGNIZES_TEXT && i.unread_image,
+            expires_at: i.expires_at,
         }
     }
 }
@@ -173,25 +177,30 @@ fn delete_items_impl(state: &AppState, ids: &[String]) -> AppResult<usize> {
 }
 
 /// Brings back what the last [`delete_items`] deleted, then the one before.
-/// Returns the ids.
+/// Returns the ids. What has become overdue meanwhile stays deleted.
 #[tauri::command(async)]
 pub fn undo_delete(app: AppHandle, state: State<'_, AppState>) -> AppResult<Vec<String>> {
-    let result = undo_delete_impl(&state);
+    let result = undo_delete_impl(&state, now_ms());
     emit_history_changed(&app);
     result
 }
 
-fn undo_delete_impl(state: &AppState) -> AppResult<Vec<String>> {
+fn undo_delete_impl(state: &AppState, now: i64) -> AppResult<Vec<String>> {
     let mut deleted = lock(&state.deleted);
-    let Some(items) = deleted.last() else {
+    let Some(items) = deleted.last_mut() else {
         return Ok(Vec::new());
     };
+    // Not even written to the disk again.
+    items.retain(|i| !i.is_overdue(now));
     lock(store(state)?).restore(items)?;
     // Only now, so that a failed undo can be tried again.
     let items = deleted.pop().unwrap_or_default();
-    // A picture may have been deleted before its text was read.
-    if let Some(reader) = state.reader.get() {
-        let _ = reader.send(());
+    // A picture may have been deleted before its text was read, and an item
+    // can have a time limit.
+    for thread in [&state.reader, &state.expiry] {
+        if let Some(wake) = thread.get() {
+            let _ = wake.send(());
+        }
     }
     Ok(items.into_iter().map(|i| i.id).collect())
 }
@@ -608,6 +617,7 @@ pub struct SettingsPatch {
     max_age_days: Option<i64>,
     max_items: Option<i64>,
     ignored_apps: Option<Vec<String>>,
+    secrets: Option<Secrets>,
 }
 
 impl SettingsPatch {
@@ -629,6 +639,7 @@ impl SettingsPatch {
         set(&mut s.max_age_days, self.max_age_days);
         set(&mut s.max_items, self.max_items);
         set(&mut s.ignored_apps, self.ignored_apps);
+        set(&mut s.secrets, self.secrets);
     }
 }
 
@@ -770,18 +781,42 @@ mod tests {
         assert_eq!(count(), 1);
         let (wake, woken) = std::sync::mpsc::channel();
         state.reader.set(wake).unwrap();
-        undo_delete_impl(&state).unwrap();
+        undo_delete_impl(&state, 9).unwrap();
         assert!(woken.try_recv().is_ok(), "restored items are looked at");
-        undo_delete_impl(&state).unwrap();
+        undo_delete_impl(&state, 9).unwrap();
         assert_eq!(count(), 2);
 
         set_pinned_impl(&state, &id, true).unwrap();
         delete_items_impl(&state, &["unknown".into()]).unwrap();
         assert_eq!(clear_history_impl(&state).unwrap(), 1);
-        undo_delete_impl(&state).unwrap();
+        undo_delete_impl(&state, 9).unwrap();
         let left = search_impl(&state, None, &Filter::default(), 10).unwrap();
         assert_eq!(left.len(), 1, "pinned items stay");
         assert_eq!(left[0].id, id);
+    }
+
+    #[test]
+    fn undo_keeps_the_time_limit_and_drops_what_is_overdue() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = sqlite_state(&dir);
+        let mut copy = NewCapture::text("Tr0ub4dor&3".into(), None, 3);
+        copy.expires_at = Some(100);
+        let id = lock(store(&state).unwrap()).record(&copy).unwrap().id;
+        let (wake, woken) = std::sync::mpsc::channel();
+        state.expiry.set(wake).unwrap();
+        let delete = || delete_items_impl(&state, std::slice::from_ref(&id)).unwrap();
+        let limit = || {
+            let items = search_impl(&state, None, &Filter::default(), 10).unwrap();
+            items.iter().find(|i| i.id == id).map(|i| i.expires_at)
+        };
+
+        delete();
+        assert_eq!(undo_delete_impl(&state, 99).unwrap(), [id.as_str()]);
+        assert_eq!(limit(), Some(Some(100)));
+        assert!(woken.try_recv().is_ok());
+        delete();
+        assert!(undo_delete_impl(&state, 100).unwrap().is_empty());
+        assert_eq!(limit(), None);
     }
 
     #[test]
@@ -902,6 +937,7 @@ mod tests {
             last_copied_at: 2,
             pinned: false,
             unread_image: true,
+            expires_at: Some(3),
         };
         let dto = ItemSummaryDto::new(item, Some(Path::new("/root")));
         let json = serde_json::to_value(&dto).unwrap();
@@ -909,6 +945,7 @@ mod tests {
         assert_eq!(json["sourceApp"], "Notes");
         assert_eq!(json["lastCopiedAt"], 2);
         assert_eq!(json["createdAt"], 1);
+        assert_eq!(json["expiresAt"], 3);
         let picture = Path::new("/root").join("images/x.png");
         assert_eq!(json["imagePath"], picture.to_str().unwrap());
         assert_eq!(json["fileNames"], serde_json::json!(["a", "b", "c"]));
@@ -921,18 +958,21 @@ mod tests {
         let json = serde_json::to_value(SettingsDto::from(Settings::default())).unwrap();
         assert_eq!(json["maxAgeDays"], 90);
         assert_eq!(json["copySound"], "Chirp");
+        assert_eq!(json["secrets"], "after1Min");
         assert_eq!(
             json["shortcutLabel"],
             shortcut::label(&Settings::default().shortcut, IS_MACOS)
         );
 
-        let patch: SettingsPatch =
-            serde_json::from_str(r#"{"maxItems":10,"pasteSound":"None","animations":false}"#)
-                .unwrap();
+        let patch: SettingsPatch = serde_json::from_str(
+            r#"{"maxItems":10,"pasteSound":"None","animations":false,"secrets":"never"}"#,
+        )
+        .unwrap();
         let mut settings = Settings::default();
         patch.apply(&mut settings);
         assert_eq!(settings.max_items, 10);
         assert!(!settings.animations);
+        assert_eq!(settings.secrets, Secrets::Never);
         assert_eq!(settings.paste_sound, SoundName::None);
         assert_eq!(settings.max_age_days, 90, "the rest is untouched");
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"typo":1}"#).is_err());

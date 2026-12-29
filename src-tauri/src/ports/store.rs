@@ -6,7 +6,8 @@ use crate::domain::{DeletedItem, ItemContent, ItemSummary, NewCapture, Recorded}
 pub trait Store {
     /// Inserts `capture`, or, if an item with the same `content_hash` exists,
     /// bumps its `last_copied_at` and `source_app` and keeps its `id` and
-    /// `pinned` (AD-3).
+    /// `pinned` (AD-3). A time limit starts again; an item without one never
+    /// gets one.
     fn record(&mut self, capture: &NewCapture) -> CoreResult<Recorded>;
 
     /// The most recent items, newest `last_copied_at` first (AD-4). The UI
@@ -59,7 +60,8 @@ pub trait Store {
     /// nothing if the item is gone by now.
     fn set_image_text(&mut self, id: &str, text: &str) -> CoreResult<()>;
 
-    /// Pins or unpins an item; nothing else changes.
+    /// Pins or unpins an item. Pinning ends its time limit for good; nothing
+    /// else changes.
     /// [`CoreError::NotFound`] if no item has this id.
     ///
     /// [`CoreError::NotFound`]: crate::domain::CoreError::NotFound
@@ -105,6 +107,18 @@ pub trait Store {
     /// many were removed.
     fn prune(&mut self, cutoff: i64, max_items: usize, max_bytes: i64) -> CoreResult<usize>;
 
+    /// Deletes the items whose time limit has passed, for good. Returns how
+    /// many. What they leave in the journal is for [`Store::clean_journal`].
+    fn remove_expired(&mut self, now: i64) -> CoreResult<usize>;
+
+    /// Overwrites what deleted items left in the journal, without waiting for
+    /// others that use the database. Returns `false` if it has to be tried
+    /// again; does nothing if there is nothing to overwrite.
+    fn clean_journal(&mut self) -> bool;
+
+    /// When the next item is due, or `None` if none has a time limit.
+    fn next_expiry(&self) -> CoreResult<Option<i64>>;
+
     /// The stored settings as JSON, or `None` if none were ever saved.
     fn load_settings(&self) -> CoreResult<Option<String>>;
 
@@ -127,12 +141,15 @@ pub mod fakes {
         pub load_fails: bool,
         /// Saving settings fails.
         pub save_fails: bool,
+        /// Removing expired items fails this many times.
+        pub remove_failures: usize,
     }
 
     impl Store for MemoryStore {
         fn record(&mut self, c: &NewCapture) -> CoreResult<Recorded> {
             if let Some((_, row)) = self.rows.iter_mut().find(|(h, _)| *h == c.content_hash) {
                 row.last_copied_at = c.at;
+                row.expires_at = row.expires_at.and(c.expires_at);
                 if c.source_app.is_some() {
                     row.source_app = c.source_app.clone();
                 }
@@ -161,6 +178,7 @@ pub mod fakes {
                     last_copied_at: c.at,
                     pinned: false,
                     unread_image: c.image.is_some(),
+                    expires_at: c.expires_at,
                 },
             ));
             self.texts.push((c.id.clone(), c.plain_text.clone()));
@@ -275,6 +293,25 @@ pub mod fakes {
             Ok(before - self.rows.len())
         }
 
+        fn remove_expired(&mut self, now: i64) -> CoreResult<usize> {
+            if self.remove_failures > 0 {
+                self.remove_failures -= 1;
+                return Err(CoreError::Storage("fake failure".into()));
+            }
+            let before = self.rows.len();
+            self.rows
+                .retain(|(_, r)| r.expires_at.is_none_or(|at| at > now));
+            Ok(before - self.rows.len())
+        }
+
+        fn clean_journal(&mut self) -> bool {
+            true
+        }
+
+        fn next_expiry(&self) -> CoreResult<Option<i64>> {
+            Ok(self.rows.iter().filter_map(|(_, r)| r.expires_at).min())
+        }
+
         fn summary(&self, id: &str) -> CoreResult<ItemSummary> {
             let found = self.rows.iter().find(|(_, r)| r.id == id);
             found.map(|(_, r)| r.clone()).ok_or(CoreError::NotFound)
@@ -312,6 +349,9 @@ pub mod fakes {
                 .find(|(_, r)| r.id == id)
                 .ok_or(CoreError::NotFound)?;
             row.pinned = pinned;
+            if pinned {
+                row.expires_at = None;
+            }
             Ok(())
         }
     }

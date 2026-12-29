@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use super::file_ref::FileRef;
 use super::flavor::Flavor;
 use super::html;
+use super::secret::is_secret;
 
 /// Maximum number of characters in a list preview (AD-16).
 pub const PREVIEW_CHARS: usize = 200;
@@ -105,6 +106,15 @@ pub struct DeletedItem {
     pub created_at: i64,
     pub last_copied_at: i64,
     pub pinned: bool,
+    /// See [`NewCapture::expires_at`].
+    pub expires_at: Option<i64>,
+}
+
+impl DeletedItem {
+    /// Its time ran out after it was deleted.
+    pub fn is_overdue(&self, now: i64) -> bool {
+        self.expires_at.is_some_and(|at| at <= now)
+    }
 }
 
 /// A small picture of a copied file.
@@ -197,6 +207,8 @@ pub struct NewCapture {
     pub source_app: Option<String>,
     /// Unix milliseconds UTC (AD-4).
     pub at: i64,
+    /// When it is deleted by itself, for a likely secret; `None` if never.
+    pub expires_at: Option<i64>,
 }
 
 impl NewCapture {
@@ -259,7 +271,14 @@ impl NewCapture {
             files: content.files,
             source_app,
             at,
+            expires_at: None,
         })
+    }
+
+    /// Whether it is likely a password, key or card number. Pictures and
+    /// files are not looked at.
+    pub fn is_secret(&self) -> bool {
+        matches!(self.kind, ItemKind::Text | ItemKind::Html) && is_secret(&self.plain_text)
     }
 
     /// Whether it is a link or a colour, for text and HTML.
@@ -348,6 +367,8 @@ pub struct ItemSummary {
     pub pinned: bool,
     /// Has a picture that was not searched for text yet.
     pub unread_image: bool,
+    /// See [`NewCapture::expires_at`].
+    pub expires_at: Option<i64>,
 }
 
 #[cfg(test)]

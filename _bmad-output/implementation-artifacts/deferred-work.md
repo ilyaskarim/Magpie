@@ -39,3 +39,6 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-processing-loader-clear-search.md`
   summary: Test that the reader emits `history-changed` after each picture.
   evidence: the interface tests only flip a stand-in `processing` flag; needs the Tauri mock-runtime harness.
+- source_spec: `_bmad-output/implementation-artifacts/spec-password-protection.md`
+  summary: Keep the Paste Stack in step when a copy that is not recorded replaces the item it had put on the clipboard.
+  evidence: `shell::stack::copied` only hears of recorded copies, so after a private, ignored, paused or "never save" copy, Cmd+V pastes that copy while the stack marks its own next item as pasted (medium).

@@ -35,6 +35,10 @@ No account, no telemetry, no network calls. Your history never leaves your compu
 - **Your files stay where they are:** Magpie keeps a reference and a small
   picture, never a copy. If an original is deleted, its item stays, marked
   "Original deleted", but can no longer be pasted.
+- **Passwords do not stay:** likely passwords, API keys, private keys and card
+  numbers are recognised on your computer and deleted 1 minute after you
+  copied them. In the settings you can choose 5, 10 or 30 minutes, never save
+  them, or keep them. Pin one to keep it. Magpie [can miss some](#your-data).
 - **Your rules:** pause capture, ignore apps (macOS), limit how much is kept,
   and choose the shortcuts and sounds.
 
@@ -128,6 +132,17 @@ History is stored in SQLite, with images as files next to it, under the app's lo
 `%LOCALAPPDATA%\app.magpie.desktop\` on Windows).
 
 Deleted items are also overwritten in the database.
+
+Magpie skips copies that an app marks as private, as many password managers do.
+Other passwords, keys and card numbers are recognised by how they look, so this
+can miss some, such as short or simple passwords, and now and then it takes
+something else for one. The item then shows "Deletes in under 1 min"; pin it or
+add it to a list to keep it.
+
+Passwords inside links are not recognised, and the system clipboard is not
+cleared. Items from before version 0.4.0 are not checked and get no time limit
+when you copy them again; delete them first. Magpie has to be running to delete
+an item on time; otherwise it does so at the next start.
 
 ## Development
 

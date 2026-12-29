@@ -10,3 +10,8 @@ export function relativeTime(ms: number, now: number): string {
   if (d < 7 * DAY) return `${Math.floor(d / DAY)} d ago`;
   return new Date(ms).toLocaleDateString();
 }
+
+/** "4 min", rounded down so that it never promises too much. */
+export function timeLeft(ms: number): string {
+  return ms < MINUTE ? "under 1 min" : `${Math.floor(ms / MINUTE)} min`;
+}
